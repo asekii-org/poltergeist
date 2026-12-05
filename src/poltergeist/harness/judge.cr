@@ -12,7 +12,7 @@ abstract class Poltergeist::Harness::Judge
   # The lowest probability that counts as yes.
   getter threshold : Float64
 
-  def initialize(@threshold : Float64 = 0.9)
+  def initialize(@threshold : Float64 = 0.7)
     raise ArgumentError.new("threshold #{threshold} is not between 0 and 1") unless 0.0 <= threshold <= 1.0
   end
 

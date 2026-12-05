@@ -54,6 +54,19 @@ class Poltergeist::Harness::Image
     dst
   end
 
+  # Returns the image stretched to *new_width* × *new_height* by nearest neighbor.
+  def scale(new_width : Int32, new_height : Int32) : Image
+    dst = Image.new(new_width, new_height)
+    new_height.times do |y|
+      sy = y * height // new_height
+      new_width.times do |x|
+        sx = x * width // new_width
+        @pixels[(sy * width + sx) * 4, 4].copy_to(dst.pixels[(y * new_width + x) * 4, 4])
+      end
+    end
+    dst
+  end
+
   # Composites *top*, premultiplied like this image, over it with its
   # top left corner at *x*, *y*; the part outside is dropped.
   def over(top : Image, x : Int32, y : Int32) : self
@@ -255,7 +268,9 @@ class Poltergeist::Harness::Image
     head = type.to_slice
     io.write(head)
     io.write(data)
-    crc = Digest::CRC32.update(data, Digest::CRC32.update(head, Digest::CRC32.initial))
+    crc = Digest::CRC32.update(head, Digest::CRC32.initial)
+    # zlib's crc32 resets to 0 on a null buffer, which an empty slice has.
+    crc = Digest::CRC32.update(data, crc) unless data.empty?
     io.write_bytes(crc, IO::ByteFormat::BigEndian)
   end
 end

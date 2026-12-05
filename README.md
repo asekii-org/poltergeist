@@ -341,14 +341,9 @@ selection:
 `see`, `point` and `click … on` ask a model about a screenshot of the
 settled window instead of comparing pixels, for screens that differ
 slightly between runs and for targets without fixed coordinates. They
-need a judge: add `jev-sdk` to your shard and require the TypeSafe Jev
-one, which reads `TYPESAFE_API_KEY`.
-
-```yaml
-dependencies:
-  jev-sdk:
-    github: shpeckman/jev-sdk
-```
+need a judge: require the TypeSafe Jev one, which reads
+`TYPESAFE_API_KEY` and optionally `TYPESAFE_DEFAULT_MODEL` (default
+`jev-latest`) and `TYPESAFE_BASE_URL`.
 
 ```crystal
 require "poltergeist/harness/jev"
@@ -357,11 +352,11 @@ exit Poltergeist::Harness.run(ARGV, MyApp.new)
 ```
 
 `see TEXT` passes when the probability that the statement holds reaches
-the threshold (0.9 by default). `point TEXT` asks whether TEXT is
+the threshold (0.7 by default). `point TEXT` asks whether TEXT is
 visible and where; it fails below the threshold and otherwise moves the
 pointer to the center of the box. `click on TEXT` points and then
-clicks. Set another threshold or client with
-`Poltergeist::Harness.judge = Poltergeist::Harness::Jev.new(0.95, Jev::Client.new(model: "jev-latest"))`.
+clicks. Set another threshold, key, model or base URL with
+`Poltergeist::Harness.judge = Poltergeist::Harness::Jev.new(0.8, model: "jev-latest")`.
 Each judged step is one paid API call and needs the network; describe a
 single target ("the Save button in the toolbar").
 

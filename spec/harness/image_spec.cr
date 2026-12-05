@@ -41,6 +41,20 @@ describe Poltergeist::Harness::Image do
     r.differing.should eq(r.total)
   end
 
+  it "writes valid chunk checksums, including the empty IEND" do
+    io = IO::Memory.new
+    gradient(2, 2).write(io)
+    io.to_slice[-4, 4].should eq(Bytes[0xAE, 0x42, 0x60, 0x82])
+  end
+
+  it "scales by nearest neighbor" do
+    img = Poltergeist::Harness::Image.new(2, 1, Bytes[1, 1, 1, 1, 2, 2, 2, 2])
+    big = img.scale(4, 2)
+    {big.width, big.height}.should eq({4, 2})
+    row = [1u8] * 8 + [2u8] * 8
+    big.pixels.to_a.should eq(row + row)
+  end
+
   it "crops" do
     img = gradient(8, 8)
     c = img.crop(Poltergeist::Harness::Rect.new(2, 3, 4, 2))

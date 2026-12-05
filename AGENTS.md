@@ -106,12 +106,14 @@ opened afterwards land in the session. For child processes pass
   select words with `move` + `click left 2`.
 - Judged steps `see TEXT`, `point TEXT`, `click [BUTTON] [COUNT] on TEXT`
   ask a model about the settled window's screenshot. They need
-  `require "poltergeist/harness/jev"` and `jev-sdk` in the app's shard
-  (`TYPESAFE_API_KEY`, network, one paid call each); without a judge they
-  fail with `no judge; require "poltergeist/harness/jev"`. Threshold 0.9:
-  `Poltergeist::Harness.judge = Poltergeist::Harness::Jev.new(0.95, client)`.
-  Failures read `does not see "…" (p=0.42, needs 0.9)` / `cannot find`;
-  Jev errors become step failures `Jev: …`.
+  `require "poltergeist/harness/jev"` (`TYPESAFE_API_KEY`, optional
+  `TYPESAFE_DEFAULT_MODEL`/`TYPESAFE_BASE_URL`, network, one paid call
+  each; no extra shard); without a judge they
+  fail with `no judge; require "poltergeist/harness/jev"`. Threshold 0.7:
+  `Poltergeist::Harness.judge = Poltergeist::Harness::Jev.new(0.8, client)`.
+  Failures read `does not see "…" (p=0.42, needs 0.7)` / `cannot find`;
+  Jev errors become step failures `Jev: …` (`Jev: HTTP 400: reason`);
+  connection failures, 408, 429 and 5xx are retried twice.
 - Extension point (`:nodoc:`): subclass `Poltergeist::Harness::Judge`
   (`initialize(threshold)`, `see(image, statement) : Float64`,
   `find(image, target) : {probability, center_x, center_y}` with the
