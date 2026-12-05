@@ -59,6 +59,33 @@ describe "Poltergeist::Nested session" do
     end
   end
 
+  it "lists windows with their content area" do
+    unless foot = Process.find_executable("foot")
+      pending!("foot is not installed")
+    end
+    Poltergeist::Nested.open(800, 600) do |session|
+      session.windows.should be_empty
+      process = Process.new(foot, ["--app-id", "poltergeist-spec", "-o", "pad=0x0", "sleep", "30"], env: session.env)
+      begin
+        window = nil
+        deadline = Time.instant + 5.seconds
+        until (window = session.windows.find { |each| each.app_id == "poltergeist-spec" }) || Time.instant > deadline
+          sleep 20.milliseconds
+        end
+        window = window.should_not be_nil
+        window.pid.should eq process.pid
+        window.focused?.should be_true
+        {window.x, window.y, window.width, window.height}.should eq({0, 0, 800, 600})
+        session.command(%([con_id=#{window.id}] floating enable, resize set 300 200, move absolute position 50 60))
+        moved = session.windows.find!(&.id.== window.id)
+        {moved.x, moved.y, moved.width, moved.height}.should eq({50, 60, 300, 200})
+      ensure
+        process.terminate
+        process.wait
+      end
+    end
+  end
+
   it "presses, holds and types keys" do
     Poltergeist::Nested.open do |session|
       keyboard = session.keyboard

@@ -2,7 +2,8 @@
 
 Crystal shard that drives keyboards and pointers for testing Wayland
 programs: a headless sway session with a virtual keyboard
-(zwp_virtual_keyboard_v1) and pointer (zwlr_virtual_pointer_v1).
+(zwp_virtual_keyboard_v1) and pointer (zwlr_virtual_pointer_v1), or the
+running desktop (any compositor) through /dev/uinput devices.
 
 ## Install and require
 
@@ -12,7 +13,8 @@ development_dependencies:
     github: asekii-org/poltergeist
 ```
 
-Needs `sway` on the `PATH` and system libs `wayland-client`, `xkbcommon`.
+Needs system libs `wayland-client`, `xkbcommon`; `sway` on the `PATH`
+for `Nested`; write access to `/dev/uinput` (group `input`) for `Live`.
 `require "poltergeist"`; everything is under `Poltergeist`.
 
 ## Typical spec setup
@@ -58,10 +60,56 @@ opened afterwards land in the session. For child processes pass
 - Every input call returns after a compositor roundtrip; the client under
   test must still dispatch its events (e.g. a short settle loop).
 
+## Live desktop
+
+- `Live.new(display = ENV["WAYLAND_DISPLAY"], layout: nil, variant: "",
+  stop: Key::Escape, settle: 500.milliseconds, pace: 4.milliseconds)`;
+  `Live.open(...) { }`. Devices are made on first use of `keyboard`,
+  `pointer`, `touch`, `tablet` and named `poltergeist <kind> <pid>`.
+- Input goes to whatever has focus on the real desktop: check the target
+  window is focused before typing. A real press of `stop` removes all
+  devices; afterwards input raises `Stopped` (`stopped?`).
+- `keyboard` uses the compositor's keymap (or `layout:`). `pointer`
+  `move_to` maps over the workspace bounding box (`x`, `y`, `width`,
+  `height`, `screens`); `scroll` raises `Error` (use `wheel`).
+- `touch`: `down/move/up(x, y, finger = 0)`, `down?`, `tap`, `swipe`,
+  `release_all`, `area=`. `tablet`: `hover`, `draw(x, y, pressure 0..1)`,
+  `stroke`, `lift`, `leave`, `press/release(StylusButton)`, `held?`,
+  `near?`, `touching?`, `area=`. `area` defaults to the workspace; set
+  it when the compositor maps the device to one screen of several.
+- `clipboard`/`primary_selection` use ext-data-control or
+  wlr-data-control (KWin has ext; GNOME has neither → `Error`).
+- `Live.new(nested.display, layout: "us")` aims the Wayland side at a
+  nested session (screens, clipboard) while devices stay kernel-wide.
+
+## Harness (golden-screenshot GUI tests)
+
+- `require "poltergeist/harness"` (not loaded by `require "poltergeist"`).
+- Write an executable: subclass `Poltergeist::Harness::Subject` (`name`,
+  `arguments(test, app_id)`; optional `binary`, `keys`, `check`, `env`,
+  `cleanup`) or `Poltergeist::Harness::Terminal` (`arguments(options,
+  app_id)` with `options.cols/rows/command`), then
+  `exit Poltergeist::Harness.run(ARGV, MyApp.new)`. The app must use the
+  app id as its Wayland app id.
+- CLI: `HARNESS [-m kde|sway] [-S] [-b BINARY] [-c FILE] [-o DIR] [-u] [-x]
+  [-v] [CASE...]`, `HARNESS setup` (once per executable path, for KWin
+  ScreenShot2). Exit 0 pass, 1 a case failed, 2 usage/cases error.
+  Output in `out/<case>/` (log, shots, `<shot>.diff.png`); goldens in
+  `goldens/<case>/<shot>.png` next to the cases file; `-u` rewrites them.
+- Modes: `kde` (default; the real Plasma session, takes over keyboard and
+  pointer, stops on a real Escape press with exit 130 "aborted by Escape")
+  and `sway` (nested headless sway, for CI; `-S` shows it as a window).
+- Cases file grammar (keys, steps, escapes) is in README.md "Cases file".
+  The app gets `POLTERGEIST_FIFO` (`echo LINE > "$POLTERGEIST_FIFO"` pairs
+  with step `expect LINE`), `POLTERGEIST_DIR`, and `SWAYSOCK` in sway mode.
+- Gotcha: `drag` across text selects by character cells and may overshoot;
+  select words with `move` + `click left 2`.
+
 ## Errors and gotchas
 
 - `Poltergeist::Error`: sway missing or failing to start (message has the
-  log tail), sway refusing a command, broken connection.
+  log tail), sway refusing a command, `/dev/uinput` not writable, broken
+  connection. `Poltergeist::Stopped < Error` after the stop key.
 - `ArgumentError`: non-positive size, unknown layout, `type` text with a
   character the layout cannot produce without AltGr (raised before any
   key is sent).
@@ -82,4 +130,6 @@ opened afterwards land in the session. For child processes pass
 - `Poltergeist::LibXkb`: libxkbcommon bindings (context, keymap from RMLVO
   names with `RuleNames`, keymap as string, state). Use these instead of
   declaring the same C functions with a different struct, which Crystal
-  rejects as a fun redefinition.
+  rejects as a fun redefinition. It also binds `xkb_keymap_num_layouts`,
+  `xkb_keymap_num_levels_for_key`, `xkb_keymap_key_get_mods_for_level`,
+  `xkb_keysym_from_name` and `xkb_utf32_to_keysym`.

@@ -14,7 +14,7 @@ module Poltergeist
     # The MIME types text is offered and looked up in, preferred first.
     TEXT_MIMES = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"}
 
-    protected def initialize(@control : DataControl, @primary : Bool)
+    protected def initialize(@control : WlrDataControl | ExtDataControl, @primary : Bool)
     end
 
     # Offers *text* as the selection's content.
@@ -72,31 +72,32 @@ module Poltergeist
     end
   end
 
-  # The seat's selections through zwlr_data_control_v1, on the agent
-  # connection.
-  private class DataControl
-    private class Offer
-      getter proxy : Wayland::ZwlrDataControlOfferV1
+  # The seat's selections through a data-control protocol, on the agent
+  # connection; wlr-data-control and ext-data-control are the same protocol
+  # under two names.
+  private class DataControl(Manager, Device, Source, OfferProxy)
+    private class Offer(T)
+      getter proxy : T
       getter mimes = [] of String
 
-      def initialize(@proxy : Wayland::ZwlrDataControlOfferV1)
+      def initialize(@proxy : T)
         @proxy.on_event do |opcode, args|
-          @mimes << (Wayland.string(args, 0) || "") if opcode == Wayland::ZwlrDataControlOfferV1::ON_OFFER
+          @mimes << (Wayland.string(args, 0) || "") if opcode == T::ON_OFFER
         end
       end
     end
 
-    @manager : Wayland::ZwlrDataControlManagerV1
-    @device : Wayland::ZwlrDataControlDeviceV1
-    @offers = {} of Void* => Offer
-    @selection : Offer?
-    @primary_selection : Offer?
-    @sources = {} of Bool => Wayland::ZwlrDataControlSourceV1
+    @manager : Manager
+    @device : Device
+    @offers = {} of Void* => Offer(OfferProxy)
+    @selection : Offer(OfferProxy)?
+    @primary_selection : Offer(OfferProxy)?
+    @sources = {} of Bool => Source
 
     def initialize(@agent : Agent)
       @manager, @device = @agent.lock do
         client = @agent.client
-        manager = client.bind(Wayland::ZwlrDataControlManagerV1)
+        manager = client.bind(Manager)
         device = manager.get_data_device(client.bind(Wayland::WlSeat))
         device.on_event { |opcode, args| event(opcode, args) }
         {manager, device}
@@ -106,16 +107,16 @@ module Poltergeist
 
     private def event(opcode : UInt32, args : Wayland::Args) : Nil
       case opcode
-      when Wayland::ZwlrDataControlDeviceV1::ON_DATA_OFFER
-        @offers[args[0].o] = Offer.new(Wayland::ZwlrDataControlOfferV1.new(args[0].o))
-      when Wayland::ZwlrDataControlDeviceV1::ON_SELECTION
+      when Device::ON_DATA_OFFER
+        @offers[args[0].o] = Offer(OfferProxy).new(OfferProxy.new(args[0].o))
+      when Device::ON_SELECTION
         @selection = adopt(args[0].o, @selection)
-      when Wayland::ZwlrDataControlDeviceV1::ON_PRIMARY_SELECTION
+      when Device::ON_PRIMARY_SELECTION
         @primary_selection = adopt(args[0].o, @primary_selection)
       end
     end
 
-    private def adopt(pointer : Void*, old : Offer?) : Offer?
+    private def adopt(pointer : Void*, old : Offer(OfferProxy)?) : Offer(OfferProxy)?
       old.try &.proxy.destroy
       @offers.delete(pointer) unless pointer.null?
     end
@@ -128,19 +129,19 @@ module Poltergeist
       @agent.sync
     end
 
-    private def source(primary : Bool, data : Hash(String, Bytes)) : Wayland::ZwlrDataControlSourceV1
+    private def source(primary : Bool, data : Hash(String, Bytes)) : Source
       source = @manager.create_data_source
       data.each_key { |mime| source.offer(mime) }
       source.on_event do |opcode, args|
         case opcode
-        when Wayland::ZwlrDataControlSourceV1::ON_SEND
+        when Source::ON_SEND
           fd = args[1].h
           if bytes = data[Wayland.string(args, 0) || ""]?
             Fd.send(fd, bytes)
           else
             LibC.close(fd)
           end
-        when Wayland::ZwlrDataControlSourceV1::ON_CANCELLED
+        when Source::ON_CANCELLED
           @sources.delete(primary) if @sources[primary]?.same?(source)
           source.destroy
         end
@@ -163,7 +164,7 @@ module Poltergeist
       end
     end
 
-    private def offer(primary : Bool) : Offer?
+    private def offer(primary : Bool) : Offer(OfferProxy)?
       primary ? @primary_selection : @selection
     end
 
@@ -174,4 +175,9 @@ module Poltergeist
       @agent.sync(pump: pump)
     end
   end
+
+  private alias WlrDataControl = DataControl(Wayland::ZwlrDataControlManagerV1, Wayland::ZwlrDataControlDeviceV1,
+                                             Wayland::ZwlrDataControlSourceV1, Wayland::ZwlrDataControlOfferV1)
+  private alias ExtDataControl = DataControl(Wayland::ExtDataControlManagerV1, Wayland::ExtDataControlDeviceV1,
+                                             Wayland::ExtDataControlSourceV1, Wayland::ExtDataControlOfferV1)
 end

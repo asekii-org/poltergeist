@@ -6,16 +6,33 @@ module Poltergeist
     getter text : String
     @chars = {'\n' => {Key::Enter, Mods::None}} of Char => {Key, Mods}
 
-    def initialize(layout : String, variant : String)
-      context = LibXkb.xkb_context_new(0)
-      raise Error.new("cannot create an XKB context") if context.null?
-      # An unknown layout raises below; xkbcommon's own report is noise.
-      LibXkb.xkb_context_set_log_level(context, LibXkb::LOG_LEVEL_CRITICAL)
+    # Returns the keymap of *layout* and *variant*, as setxkbmap names them.
+    def self.new(layout : String, variant : String) : Keymap
       names = LibXkb::RuleNames.new(rules: "evdev".to_unsafe, model: "pc105".to_unsafe, layout: layout.to_unsafe,
         variant: variant.to_unsafe, options: ::Pointer(UInt8).null)
-      @to_unsafe = LibXkb.xkb_keymap_new_from_names(context, pointerof(names), 0)
+      keymap = compile { |context| LibXkb.xkb_keymap_new_from_names(context, pointerof(names), 0) }
+      raise ArgumentError.new("unknown keyboard layout #{layout.inspect} #{variant.inspect}") if keymap.null?
+      new(keymap)
+    end
+
+    # Returns the keymap a compositor sent as *text*.
+    def self.new(text : String) : Keymap
+      keymap = compile { |context| LibXkb.xkb_keymap_new_from_string(context, text, LibXkb::KEYMAP_FORMAT_TEXT_V1, 0) }
+      raise Error.new("the compositor sent a keymap XKB cannot read") if keymap.null?
+      new(keymap)
+    end
+
+    private def self.compile(& : Void* -> Void*) : Void*
+      context = LibXkb.xkb_context_new(0)
+      raise Error.new("cannot create an XKB context") if context.null?
+      # Failures raise; xkbcommon's own report is noise.
+      LibXkb.xkb_context_set_log_level(context, LibXkb::LOG_LEVEL_CRITICAL)
+      keymap = yield context
       LibXkb.xkb_context_unref(context)
-      raise ArgumentError.new("unknown keyboard layout #{layout.inspect} #{variant.inspect}") if @to_unsafe.null?
+      keymap
+    end
+
+    def initialize(@to_unsafe : Void*)
       raw = LibXkb.xkb_keymap_get_as_string(@to_unsafe, LibXkb::KEYMAP_FORMAT_TEXT_V1)
       @text = String.new(raw)
       LibC.free(raw.as(Void*))

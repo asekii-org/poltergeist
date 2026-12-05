@@ -28,7 +28,7 @@ module Poltergeist
     @sway : Sway
     @closed = false
     @agent : Agent?
-    @data_control : DataControl?
+    @data_control : WlrDataControl?
     @clipboard : Clipboard?
     @primary_selection : Clipboard?
     @screencopy : Screencopy?
@@ -40,8 +40,10 @@ module Poltergeist
 
     # Opens a session, yields it and closes it afterwards.
     def self.open(output_width : Int32 = 1280, output_height : Int32 = 800, *, layout : String = "us",
-                  variant : String = "", sway : String = "sway", timeout : Time::Span = 5.seconds, & : Nested ->)
-      session = new(output_width, output_height, layout: layout, variant: variant, sway: sway, timeout: timeout)
+                  variant : String = "", visible : Bool = false, sway : String = "sway",
+                  timeout : Time::Span = 5.seconds, & : Nested ->)
+      session = new(output_width, output_height, layout: layout, variant: variant, visible: visible, sway: sway,
+        timeout: timeout)
       begin
         yield session
       ensure
@@ -49,34 +51,36 @@ module Poltergeist
       end
     end
 
-    # Starts sway on one headless output of *output_width* × *output_height*
-    # pixels and connects a keyboard with the xkb *layout* and *variant*.
+    # Starts sway on one output of *output_width* × *output_height* pixels
+    # and connects a keyboard with the xkb *layout* and *variant*.
+    #
+    # The output is headless, or with *visible* a window in the current
+    # Wayland session to watch the test in; the session's own keyboard and
+    # mouse do not reach the programs inside.
     #
     # Call `#close` when done, or use `.open`: the compositor runs until then.
     # Raises `Error` when sway is missing, fails or does not start within
-    # *timeout*, and `ArgumentError` for an unknown layout or a bad size.
+    # *timeout*, or when *visible* is set outside a Wayland session, and
+    # `ArgumentError` for an unknown layout or a bad size.
     def initialize(@output_width : Int32 = 1280, @output_height : Int32 = 800, *, layout : String = "us",
-                   variant : String = "", sway : String = "sway", timeout : Time::Span = 5.seconds)
+                   variant : String = "", visible : Bool = false, sway : String = "sway",
+                   timeout : Time::Span = 5.seconds)
       raise ArgumentError.new("output size must be positive") unless output_width > 0 && output_height > 0
       executable = Process.find_executable(sway) || raise Error.new("#{sway} is not installed")
+      host = ENV["WAYLAND_DISPLAY"]?.presence if visible
+      raise Error.new("a visible session needs a Wayland session to show in") if visible && !host
       keymap = Keymap.new(layout, variant)
       @dir = File.tempname("poltergeist")
       Dir.mkdir(@dir)
       display_file = File.join(@dir, "display")
       log = File.join(@dir, "log")
-      File.write(File.join(@dir, "config"), <<-CONFIG)
-        output HEADLESS-1 resolution #{output_width}x#{output_height}
-        default_border none
-        focus_follows_mouse no
-        xwayland disable
-        exec sh -c 'echo $WAYLAND_DISPLAY > #{display_file}'
-        CONFIG
+      File.write(File.join(@dir, "config"), String.build { |io| Nested.config(io, output_width, output_height, visible, display_file) })
       env = {
-        "WLR_BACKENDS"            => "headless",
+        "WLR_BACKENDS"            => visible ? "wayland" : "headless",
         "WLR_LIBINPUT_NO_DEVICES" => "1",
         "WLR_RENDERER"            => "pixman",
         "SWAYSOCK"                => File.join(@dir, "sock"),
-        "WAYLAND_DISPLAY"         => nil,
+        "WAYLAND_DISPLAY"         => host,
         "DISPLAY"                 => nil,
       }
       @process = File.open(log, "w") do |io|
@@ -94,6 +98,14 @@ module Poltergeist
         Nested.stop(@process, @dir)
         raise ex
       end
+    end
+
+    protected def self.config(io : IO, width : Int32, height : Int32, visible : Bool, display_file : String) : Nil
+      io << "output * resolution " << width << 'x' << height << " position 0 0\n"
+      io << "default_border none\nfocus_follows_mouse no\nxwayland disable\n"
+      # the host's devices get a seat of their own, so they cannot disturb the test
+      io << "seat host attach 0:0:wayland-pointer-seat0\nseat host attach 0:0:wayland-keyboard-seat0\n" if visible
+      io << "exec sh -c 'echo $WAYLAND_DISPLAY > " << display_file << "'\n"
     end
 
     protected def self.wait_for_display(process : Process, path : String, log : String, timeout : Time::Span) : String
@@ -132,7 +144,7 @@ module Poltergeist
     # of the output size divided by *scale*.
     def scale=(scale : Float64) : Float64
       raise ArgumentError.new("scale must be positive") unless scale > 0
-      command("output HEADLESS-1 scale #{scale}")
+      command("output * scale #{scale}")
       @scale = scale
       @pointer.as(VirtualPointer).extent = {width, height}
       scale
@@ -154,6 +166,11 @@ module Poltergeist
     # Raises `Error` when sway refuses it.
     def command(command : String) : Nil
       @sway.command(command)
+    end
+
+    # Returns the windows on the output, floating ones included.
+    def windows : Array(Window)
+      @sway.windows
     end
 
     # Returns the seat's clipboard.
@@ -201,8 +218,8 @@ module Poltergeist
       @agent ||= Agent.new(@display)
     end
 
-    private def data_control : DataControl
-      @data_control ||= DataControl.new(agent)
+    private def data_control : WlrDataControl
+      @data_control ||= WlrDataControl.new(agent)
     end
 
     def closed? : Bool

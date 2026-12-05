@@ -1,7 +1,7 @@
 module Poltergeist
   # A connection to the compositor and the globals it announces.
   private class Client
-    @globals = {} of String => {UInt32, UInt32}
+    @globals = Hash(String, Array({UInt32, UInt32})).new { |hash, key| hash[key] = [] of {UInt32, UInt32} }
     @closed = false
 
     def initialize(name : String)
@@ -10,7 +10,7 @@ module Poltergeist
       @registry = Wayland::WlDisplay.new(@display).get_registry
       @registry.on_event do |opcode, args|
         if opcode == Wayland::WlRegistry::ON_GLOBAL
-          @globals[Wayland.string(args, 1) || ""] = {args[0].u, args[2].u}
+          @globals[Wayland.string(args, 1) || ""] << {args[0].u, args[2].u}
         end
       end
       roundtrip
@@ -18,8 +18,15 @@ module Poltergeist
 
     # Binds the global of *type*, at the highest version both sides know.
     def bind(type : T.class) : T forall T
-      name, version = @globals[T::NAME]? || raise Error.new("the compositor has no #{T::NAME}")
+      name, version = @globals[T::NAME]?.try(&.first?) || raise Error.new("the compositor has no #{T::NAME}")
       @registry.bind(name, type, Math.min(version, T::VERSION))
+    end
+
+    # Binds every global of *type*, as one per screen for outputs.
+    def bind_all(type : T.class) : Array(T) forall T
+      (@globals[T::NAME]? || [] of {UInt32, UInt32}).map do |name, version|
+        @registry.bind(name, type, Math.min(version, T::VERSION))
+      end
     end
 
     # Sends what is queued and waits until the compositor handled it.
@@ -45,7 +52,7 @@ module Poltergeist
     end
 
     def has?(type : T.class) : Bool forall T
-      @globals.has_key?(T::NAME)
+      !!@globals[T::NAME]?.try(&.present?)
     end
 
     def close : Nil
