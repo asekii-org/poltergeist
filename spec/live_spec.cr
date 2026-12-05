@@ -109,6 +109,15 @@ describe Poltergeist::Live do
     end
   end
 
+  it "spaces the clicks of a double click past libinput's debounce" do
+    live do |session|
+      pointer = session.pointer
+      start = Time.instant
+      pointer.click(count: 3)
+      (Time.instant - start).should be >= 80.milliseconds
+    end
+  end
+
   it "touches with several fingers" do
     live do |session|
       touch = session.touch

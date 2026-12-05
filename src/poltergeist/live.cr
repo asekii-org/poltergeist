@@ -282,6 +282,11 @@ module Poltergeist
     @device : Uinput
     @relative : Uinput?
     @remainder = {0.0, 0.0}
+    @released : Time::Instant?
+
+    # Least time between a release and the next press, above libinput's
+    # button debounce window.
+    private RELEASE_GAP = 40.milliseconds
 
     def initialize(@guard : Guard, @area : Area, @settle : Time::Span)
       @device = @guard.device(@settle, "#{StopWatch::PREFIX} pointer #{Process.pid}",
@@ -305,7 +310,14 @@ module Poltergeist
     end
 
     protected def send_button(button : Button, pressed : Bool) : Nil
+      # libinput drops a release and press closer together than its 25 ms
+      # debounce window as switch bounce, turning a double click into one
+      if pressed && (released = @released)
+        wait = RELEASE_GAP - released.elapsed
+        sleep wait if wait.positive?
+      end
       @guard.emit(@device, { {LibSys::EV_KEY, button.value, pressed ? 1 : 0} })
+      @released = Time.instant unless pressed
     end
 
     protected def send_wheel(dx : Int32, dy : Int32) : Nil
