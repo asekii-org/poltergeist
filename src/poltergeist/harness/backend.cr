@@ -49,6 +49,8 @@ abstract class Poltergeist::Harness::Backend
   abstract def open(app : App, test : Case, timeout : Time::Span) : Nil
   # Gives the window the keyboard focus again if it lost it.
   abstract def focus : Nil
+  # Returns the client area in logical desktop pixels.
+  abstract def client : Rect
   abstract def shot : Image
   # Resizes the client area to *width* x *height* logical pixels.
   abstract def resize(width : Int32, height : Int32) : Nil

@@ -99,6 +99,10 @@ describe Poltergeist::Harness::Case do
           - close
           - exit 3
           - 'type a: b #c'
+          - see an error dialog
+          - point the Save button
+          - click on the OK button
+          - click right 2 on a\tb
       YAML
     c.steps.should eq([
       Steps::Expect.new(3, "done"),
@@ -107,8 +111,8 @@ describe Poltergeist::Harness::Case do
       Steps::Hold.new(6, "Shift_L", true),
       Steps::Hold.new(7, "Shift_L", false),
       Steps::Move.new(8, 10, 20),
-      Steps::Click.new(9, "right", 2),
-      Steps::Click.new(10, "left", 3),
+      Steps::Click.new(9, "right", 2, nil),
+      Steps::Click.new(10, "left", 3, nil),
       Steps::Button.new(11, "middle", true),
       Steps::Button.new(12, "left", false),
       Steps::Drag.new(13, 1, 2, 3, 4, "left"),
@@ -123,6 +127,10 @@ describe Poltergeist::Harness::Case do
       Steps::Close.new(22),
       Steps::Exit.new(23, 3),
       Steps::Type.new(24, "a: b #c"),
+      Steps::See.new(25, "an error dialog"),
+      Steps::Point.new(26, "the Save button"),
+      Steps::Click.new(27, "left", 1, "the OK button"),
+      Steps::Click.new(28, "right", 2, "a\tb"),
     ] of Poltergeist::Harness::Case::Step)
   end
 
@@ -143,6 +151,9 @@ describe Poltergeist::Harness::Case do
     error_of("a:\n  steps:\n    - type a: b\n").should contain(":3: not a string; quote text")
     error_of("a:\n  size: 10\n").should eq("/cases/cases.yml:2: size wants COLSxROWS")
     error_of("a:\n  steps: [click wheel 2]\n").should contain("click wants")
+    error_of("a:\n  steps: [click left 2 3]\n").should contain("click wants")
+    error_of("a:\n  steps: [click on]\n").should contain("click wants")
+    error_of("a:\n  steps: [see]\n").should contain("see wants TEXT")
     error_of("a:\n  steps: [move 1 x]\n").should contain("x is not a number")
     error_of("a:\n  steps: [shoot ../x]\n").should contain("bad shot name")
     error_of("a:\n  steps:\n    - shoot x mask=1,2\n").should contain("mask wants X,Y,W,H")

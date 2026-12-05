@@ -3,6 +3,7 @@ require "./app"
 require "./case"
 require "./subject"
 require "./input"
+require "./judge"
 require "./backends/kde"
 require "./backends/sway"
 
@@ -20,7 +21,7 @@ class Poltergeist::Harness::Runner
 
   # Errors of the steps that fail the case instead of the run.
   private alias StepError = Backend::Error | KWin::Error | Input::Error | Screenshot::Error | Image::Error |
-                            DBus::Error | Keymap::Error | App::Error
+                            DBus::Error | Keymap::Error | App::Error | Judge::Error
 
   @input : Input
   @app : App? = nil
@@ -122,6 +123,7 @@ class Poltergeist::Harness::Runner
     in Case::Steps::Move
       @input.move(step.x, step.y)
     in Case::Steps::Click
+      step.target.try { |target| point(target, at, deadline) }
       @input.click(Input.button(step.button), step.count)
     in Case::Steps::Button
       b = Input.button(step.button)
@@ -153,10 +155,33 @@ class Poltergeist::Harness::Runner
       if (code = step.code) && status.exit_code? != code
         raise Failure.new("#{at}: exit status #{status.exit_code? || status}, expected #{code}")
       end
+    in Case::Steps::See
+      judge = judge(at)
+      p = judge.see(settle(deadline), step.text)
+      raise Failure.new("#{at}: does not see #{step.text.inspect} (#{verdict(p, judge)})") if p < judge.threshold
+    in Case::Steps::Point
+      point(step.text, at, deadline)
     end
   end
 
   # Captures until two frames in a row are equal; returns the last one.
+  private def judge(at : String) : Judge
+    Harness.judge || raise Failure.new(%(#{at}: no judge; require "poltergeist/harness/jev"))
+  end
+
+  private def verdict(probability : Float64, judge : Judge) : String
+    "p=#{probability.round(2)}, needs #{judge.threshold}"
+  end
+
+  # Moves the pointer to the center of what the judge finds as *target*.
+  private def point(target : String, at : String, deadline : Time::Instant) : Nil
+    judge = judge(at)
+    p, x, y = judge.find(settle(deadline), target)
+    raise Failure.new("#{at}: cannot find #{target.inspect} (#{verdict(p, judge)})") if p < judge.threshold
+    client = @backend.client
+    @input.move((x * client.width).round.to_i32, (y * client.height).round.to_i32)
+  end
+
   private def settle(deadline : Time::Instant) : Image
     last = @backend.shot
     loop do

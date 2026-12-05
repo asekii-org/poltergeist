@@ -302,7 +302,8 @@ file.
 | `key COMBO...`                                          | presses combinations: `ctrl+shift+c`, `Return`       |
 | `press KEY` / `release KEY`                             | holds or releases a key                              |
 | `move X Y`                                              | moves the pointer                                    |
-| `click [BUTTON] [COUNT]`                                | clicks (`left`, `middle`, `right`; default `left 1`) |
+| `click [BUTTON] [COUNT] [on TEXT]`                      | clicks (`left`, `middle`, `right`; default `left 1`), on what TEXT describes |
+| `point TEXT`                                            | moves the pointer to what TEXT describes             |
 | `down [BUTTON]` / `up [BUTTON]`                         | presses or releases a button                         |
 | `drag X1 Y1 X2 Y2 [BUTTON]`                             | drags from the first point to the second             |
 | `scroll DY [DX]`                                        | wheel clicks; positive is down or right              |
@@ -315,6 +316,7 @@ file.
 | `title TEXT`                                            | the window title equals TEXT within 3 s              |
 | `close`                                                 | closes the window; the app must exit                 |
 | `exit [CODE]`                                           | the app exits, optionally with status CODE           |
+| `see TEXT`                                              | the window looks as the statement TEXT says          |
 
 Text arguments decode `\n`, `\r`, `\t`, `\e`, `\s`, `\\`, `\xHH` and
 `\u{H...}`.
@@ -332,6 +334,43 @@ selection:
     - click left 2
     - key ctrl+shift+c
     - clipboard alpha
+```
+
+### Judged steps
+
+`see`, `point` and `click … on` ask a model about a screenshot of the
+settled window instead of comparing pixels, for screens that differ
+slightly between runs and for targets without fixed coordinates. They
+need a judge: add `jev-sdk` to your shard and require the TypeSafe Jev
+one, which reads `TYPESAFE_API_KEY`.
+
+```yaml
+dependencies:
+  jev-sdk:
+    github: shpeckman/jev-sdk
+```
+
+```crystal
+require "poltergeist/harness/jev"
+
+exit Poltergeist::Harness.run(ARGV, MyApp.new)
+```
+
+`see TEXT` passes when the probability that the statement holds reaches
+the threshold (0.9 by default). `point TEXT` asks whether TEXT is
+visible and where; it fails below the threshold and otherwise moves the
+pointer to the center of the box. `click on TEXT` points and then
+clicks. Set another threshold or client with
+`Poltergeist::Harness.judge = Poltergeist::Harness::Jev.new(0.95, Jev::Client.new(model: "jev-latest"))`.
+Each judged step is one paid API call and needs the network; describe a
+single target ("the Save button in the toolbar").
+
+```yaml
+save:
+  steps:
+    - click on the File menu
+    - click on the Save item
+    - see a dialog asks for a file name
 ```
 
 ## Errors

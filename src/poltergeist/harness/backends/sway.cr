@@ -20,7 +20,7 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
 
   @nested : Poltergeist::Nested
   @app_id = ""
-  @client = Rect.new(0, 0, 0, 0)
+  getter client : Rect = Rect.new(0, 0, 0, 0)
 
   # Starts sway; *show* puts it in a window of the current session.
   def initialize(show : Bool, timeout : Time::Span = 10.seconds)

@@ -1,5 +1,5 @@
 name: poltergeist
-version: 0.1.2
+version: 0.1.3
 
 description: |
   Drives keyboards and pointers for testing Wayland programs: a headless
@@ -20,3 +20,8 @@ dependencies:
 libraries:
   wayland-client: ">= 1.22"
   xkbcommon: ">= 1.5"
+
+development_dependencies:
+  jev-sdk:
+    github: shpeckman/jev-sdk
+    version: "~> 0.1"

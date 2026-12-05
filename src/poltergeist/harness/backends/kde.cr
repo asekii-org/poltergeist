@@ -13,7 +13,7 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
   @kwin : KWin
   @live : Poltergeist::Live
   @app_id = ""
-  @client = Rect.new(0, 0, 0, 0)
+  getter client : Rect = Rect.new(0, 0, 0, 0)
   @handle = ""
 
   def initialize

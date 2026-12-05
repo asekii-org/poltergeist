@@ -32,7 +32,7 @@ class Poltergeist::Harness::Case
     record Key, line : Int32, combos : Array(String)
     record Hold, line : Int32, key : String, down : Bool
     record Move, line : Int32, x : Int32, y : Int32
-    record Click, line : Int32, button : String, count : Int32
+    record Click, line : Int32, button : String, count : Int32, target : String?
     record Button, line : Int32, button : String, down : Bool
     record Drag, line : Int32, x1 : Int32, y1 : Int32, x2 : Int32, y2 : Int32, button : String
     record Scroll, line : Int32, dy : Int32, dx : Int32
@@ -45,12 +45,15 @@ class Poltergeist::Harness::Case
     record Title, line : Int32, text : String
     record Close, line : Int32
     record Exit, line : Int32, code : Int32?
+    record See, line : Int32, text : String
+    record Point, line : Int32, text : String
   end
 
   # :nodoc:
   alias Step = Steps::Expect | Steps::Type | Steps::Key | Steps::Hold | Steps::Move | Steps::Click |
                Steps::Button | Steps::Drag | Steps::Scroll | Steps::Sleep | Steps::Settle | Steps::Shoot |
-               Steps::Clipboard | Steps::Copy | Steps::Resize | Steps::Title | Steps::Close | Steps::Exit
+               Steps::Clipboard | Steps::Copy | Steps::Resize | Steps::Title | Steps::Close | Steps::Exit |
+               Steps::See | Steps::Point
 
   # :nodoc:
   # The modes a case can run in.
@@ -257,13 +260,15 @@ class Poltergeist::Harness::Case
     "press"     => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], true) },
     "release"   => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], false) },
     "move"      => Syntax.new(2..2, "X Y") { |words| Steps::Move.new(words.line, words.int(0), words.int(1)) },
-    "click"     => Syntax.new(0..2, "[BUTTON] [COUNT]") { |words| click(words) },
+    "click"     => Syntax.new(0.., "[BUTTON] [COUNT] [on TEXT]") { |words| click(words) },
     "down"      => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), true) },
     "up"        => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), false) },
     "drag"      => Syntax.new(4..5, "X1 Y1 X2 Y2 [BUTTON]") { |words| drag(words) },
     "scroll"    => Syntax.new(1..2, "DY [DX]") { |words| Steps::Scroll.new(words.line, words.int(0), words.int?(1) || 0) },
     "sleep"     => Syntax.new(1..1, "MS") { |words| Steps::Sleep.new(words.line, words.int(0).milliseconds) },
     "settle"    => Syntax.new { |words| Steps::Settle.new(words.line) },
+    "see"       => Syntax.new(1.., "TEXT") { |words| Steps::See.new(words.line, words.text) },
+    "point"     => Syntax.new(1.., "TEXT") { |words| Steps::Point.new(words.line, words.text) },
     "shoot"     => Syntax.new(1.., "NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...") { |words| shoot(words) },
     "clipboard" => Syntax.new { |words| Steps::Clipboard.new(words.line, words.text) },
     "copy"      => Syntax.new { |words| Steps::Copy.new(words.line, words.text) },
@@ -280,11 +285,14 @@ class Poltergeist::Harness::Case
   end
 
   private def self.click(words : Words) : Step
-    args = words.args
+    on = words.args.index("on")
+    args = on ? words.args[0, on] : words.args
+    raise words.usage_error if args.size > 2 || on == words.args.size - 1
     button = args.first?.try { |name| BUTTONS.includes?(name) ? name : nil }
     raise words.usage_error if args.size == 2 && button.nil?
     count = (button ? args[1]? : args[0]?).try { |text| positive(text) } || 1
-    Steps::Click.new(words.line, button || "left", count)
+    target = on.try { |index| unescape(words.rest.split(/\s+/, index + 2).last) }
+    Steps::Click.new(words.line, button || "left", count, target)
   end
 
   private def self.drag(words : Words) : Step
