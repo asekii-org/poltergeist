@@ -65,7 +65,7 @@ describe "Poltergeist::Nested session" do
     end
     Poltergeist::Nested.open(800, 600) do |session|
       session.windows.should be_empty
-      process = Process.new(foot, ["--app-id", "poltergeist-spec", "-o", "pad=0x0", "sleep", "30"], env: session.env)
+      process = Process.new(foot, ["--app-id", "poltergeist-spec", "-o", "pad=0x0", "-o", "resize-by-cells=no", "sleep", "30"], env: session.env)
       begin
         window = nil
         deadline = Time.instant + 5.seconds
