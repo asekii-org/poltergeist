@@ -1,9 +1,10 @@
 # poltergeist
 
-Drives keyboards and pointers for testing Wayland programs. Poltergeist
-starts a headless [sway](https://swaywm.org) session with a virtual
-keyboard and pointer; the program under test opens its windows there and
-receives input as if a person were typing and clicking.
+Drives keyboards, pointers, the clipboard, drag-and-drop and input methods
+for testing Wayland programs. Poltergeist starts a headless
+[sway](https://swaywm.org) session with a virtual keyboard and pointer;
+the program under test opens its windows there and receives input as if a
+person were typing and clicking, and the session can take screenshots.
 
 Linux only. Needs `sway` on the `PATH` and the system libraries
 `wayland-client` and `xkbcommon`.
@@ -81,8 +82,67 @@ modifiers are `Poltergeist::Mods` (`Shift`, `Control`, `Alt`, `Super`).
 Buttons are `Poltergeist::Button`: `Left`, `Right`, `Middle`, `Back`,
 `Forward`.
 
+### Clipboard
+
+`session.clipboard` and `session.primary_selection` (pasted with the
+middle button) are `Poltergeist::Clipboard`s:
+
+| Method | Effect |
+|---|---|
+| `text = "..."` | offers text under the usual text MIME types |
+| `set({"image/png" => bytes})` | offers bytes under MIME types of your choice |
+| `clear` | empties it |
+| `mimes`, `read(mime)`, `text` | what it holds; nil when nothing or after the timeout |
+
+While the program under test holds the clipboard, it must take its events
+for the read to finish; pass a block that does, and the read runs it while
+it waits:
+
+```crystal
+window.clipboard = "copied"
+session.clipboard.text { window.wait_events(10.milliseconds) } # => "copied"
+```
+
+### Drag and drop
+
+`session.drag(x, y, text:, paths:, data:, actions:)` presses the left
+button at (*x*, *y*) and starts dragging the data, the way a file manager
+does; *paths* become `text/uri-list`.
+
+```crystal
+drag = session.drag(10, 10, paths: ["/tmp/report.pdf"])
+drag.move_to(200, 150)
+drag.drop                                      # or drag.cancel
+drag.wait { window.wait_events(10.milliseconds) }
+drag.finished? # => true when the program took the drop
+drag.action    # => Poltergeist::Drag::Actions::Copy
+```
+
+`target` is the MIME type the window under the drag accepts, `dropped?`
+whether the drop landed on a window that accepted it, `cancelled?` whether
+it ended without a drop.
+
+### Input method
+
+`session.input_method` composes text into the focused text field as an
+IME does:
+
+| Method | Effect |
+|---|---|
+| `active?` | whether a text field takes input |
+| `surrounding_text`, `cursor`, `anchor`, `purpose`, `hints` | what the field reports |
+| `preedit(text, cursor_begin, cursor_end)` | shows text being composed; `""` clears it |
+| `commit(text)` | inserts text |
+| `delete_surrounding(before:, after:)` | deletes bytes around the cursor |
+
+### Screenshots
+
+`session.screenshot` returns a `Poltergeist::Screenshot` of the output in
+buffer pixels: `width`, `height`, `pixels` (RGBA, top row first),
+`[x, y]` for one pixel as `{r, g, b, a}`, `save(path)` and `to_png(io)`.
+
 ## Errors
 
 `Poltergeist::Error` when sway is missing, fails to start, refuses a
-command or the connection breaks; `ArgumentError` for bad sizes, unknown
+command, a drag cannot start or the connection breaks; `ArgumentError` for bad sizes, unknown
 layouts or text the layout cannot type.

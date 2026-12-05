@@ -22,7 +22,7 @@ module Poltergeist
 
     # The keymap goes in a memory file, with the terminating NUL.
     private def upload(text : String) : Nil
-      fd = LibMemfd.memfd_create("poltergeist-keymap", LibMemfd::MFD_CLOEXEC)
+      fd = LibSys.memfd_create("poltergeist-keymap", LibSys::MFD_CLOEXEC)
       raise Error.new("cannot create the keymap file") if fd < 0
       begin
         File.open("/proc/self/fd/#{fd}", "w") do |file|

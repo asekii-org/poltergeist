@@ -38,9 +38,19 @@ module Poltergeist
   end
 
   # :nodoc:
-  lib LibMemfd
+  # :nodoc:
+  lib LibSys
+    struct PollFd
+      fd : Int32
+      events : Int16
+      revents : Int16
+    end
+
+    POLLIN      =  0x001_i16
+    POLLOUT     =  0x004_i16
     MFD_CLOEXEC = 0x0001_u32
 
     fun memfd_create(name : UInt8*, flags : UInt32) : Int32
+    fun ppoll(fds : PollFd*, count : LibC::ULong, timeout : LibC::Timespec*, sigmask : Void*) : Int32
   end
 end

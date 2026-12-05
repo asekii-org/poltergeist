@@ -31,6 +31,23 @@ module Poltergeist
       Wayland.raise_pending
     end
 
+    # Returns the libwayland display.
+    def to_unsafe : Void*
+      @display
+    end
+
+    def fd : Int32
+      Wayland::LibWayland.wl_display_get_fd(@display)
+    end
+
+    def flush : Nil
+      Wayland::LibWayland.wl_display_flush(@display)
+    end
+
+    def has?(type : T.class) : Bool forall T
+      @globals.has_key?(T::NAME)
+    end
+
     def close : Nil
       return if @closed
       @closed = true

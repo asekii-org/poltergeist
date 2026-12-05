@@ -41,6 +41,20 @@ opened afterwards land in the session. For child processes pass
   (`Button` Left, Right, Middle, Back, Forward), `click(button, count:)`,
   `wheel(dy:, dx:)` (notches),
   `scroll(dy:, dx:)` + `scroll_end` (touchpad pixels), `release_all`.
+- `clipboard`, `primary_selection`: `text=`, `set(Hash(String, Bytes))`,
+  `clear`, `mimes`, `read(mime, timeout)`, `text(timeout)`; the readers
+  take an optional block run while waiting (pump the program under test
+  there when it holds the selection). nil = empty or timed out.
+- `drag(x, y, text:, paths:, data:, actions: Drag::Actions)` → `Drag`:
+  `move_to`, `drop`, `cancel`, `wait(timeout) { pump }`, `target`,
+  `action`, `dropped?`, `finished?`, `cancelled?`. Holds the left button
+  until `drop`/`cancel`; the window first sees the pointer leave.
+- `input_method`: `active?`, `surrounding_text`, `cursor`, `anchor`,
+  `purpose`, `hints`, `preedit(text, cursor_begin, cursor_end)`,
+  `commit(text)`, `delete_surrounding(before:, after:)` (bytes).
+- `screenshot(timeout)` → `Screenshot`: `width`, `height` (buffer
+  pixels), `pixels` (RGBA), `[x, y]` → `{r, g, b, a}`, `save(path)`,
+  `to_png(io)`.
 - Every input call returns after a compositor roundtrip; the client under
   test must still dispatch its events (e.g. a short settle loop).
 
@@ -54,6 +68,11 @@ opened afterwards land in the session. For child processes pass
 - The output starts focused on the newest window; sway tiles windows to
   fill the output unless made floating (`command("floating enable")`
   needs a focused window).
+- State the program reports (input method `active?`, `surrounding_text`,
+  a drag's `target`) changes only after the program took its events:
+  settle the window before reading it.
+- `drag` raises `Error` when the press does not reach its overlay or the
+  compositor does not start the drag.
 - Only modifiers held through `press`/`tap`/`hold` reach clients; the
   session tracks modifier state itself because wlroots does not for
   virtual keyboards.

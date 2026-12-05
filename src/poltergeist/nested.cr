@@ -15,6 +15,9 @@ module Poltergeist
     getter display : String
     getter keyboard : Keyboard
     getter pointer : Pointer
+    # Returns the seat's input method, which composes text into the focused
+    # text field.
+    getter input_method : InputMethod
     getter output_width : Int32
     getter output_height : Int32
     getter scale : Float64 = 1.0
@@ -24,6 +27,11 @@ module Poltergeist
     @client : Client
     @sway : Sway
     @closed = false
+    @agent : Agent?
+    @data_control : DataControl?
+    @clipboard : Clipboard?
+    @primary_selection : Clipboard?
+    @screencopy : Screencopy?
 
     # Returns whether the *sway* executable can be found.
     def self.available?(sway : String = "sway") : Bool
@@ -74,14 +82,14 @@ module Poltergeist
       @process = File.open(log, "w") do |io|
         Process.new(executable, ["-c", File.join(@dir, "config")], env: env, output: io, error: io)
       end
-      @display, @sway, @client, @keyboard, @pointer = begin
+      @display, @sway, @client, @keyboard, @pointer, @input_method = begin
         display = Nested.wait_for_display(@process, display_file, log, timeout)
         client = Client.new(display)
         seat = client.bind(Wayland::WlSeat)
         keyboard = VirtualKeyboard.new(client, seat, keymap)
         pointer = VirtualPointer.new(client, seat, {output_width, output_height})
-        client.roundtrip
-        {display, Sway.new(File.join(@dir, "sock")), client, keyboard.as(Keyboard), pointer.as(Pointer)}
+        input_method = InputMethod.new(client)
+        {display, Sway.new(File.join(@dir, "sock")), client, keyboard.as(Keyboard), pointer.as(Pointer), input_method}
       rescue ex
         Nested.stop(@process, @dir)
         raise ex
@@ -148,6 +156,55 @@ module Poltergeist
       @sway.command(command)
     end
 
+    # Returns the seat's clipboard.
+    def clipboard : Clipboard
+      @clipboard ||= Clipboard.new(data_control, primary: false)
+    end
+
+    # Returns the seat's primary selection, pasted with the middle button.
+    def primary_selection : Clipboard
+      @primary_selection ||= Clipboard.new(data_control, primary: true)
+    end
+
+    # Returns a picture of the output as it is now.
+    def screenshot(timeout : Time::Span = 2.seconds) : Screenshot
+      (@screencopy ||= Screencopy.new(@client)).take(timeout)
+    end
+
+    # Starts dragging *data*, keyed by MIME type, from (*x*, *y*) in logical
+    # pixels, allowing *actions*; *text* and *paths* add `text/plain` and
+    # `text/uri-list` entries.
+    #
+    # Raises `Error` when the compositor does not start the drag.
+    def drag(x : Number, y : Number, *, text : String? = nil, paths : Enumerable(Path | String)? = nil,
+             data : Hash(String, Bytes) = {} of String => Bytes,
+             actions : Drag::Actions = Drag::Actions::Copy | Drag::Actions::Move) : Drag
+      data = data.dup
+      if text
+        Clipboard::TEXT_MIMES.each { |mime| data[mime] ||= text.to_slice }
+      end
+      if paths
+        data["text/uri-list"] ||= paths.join { |path| "file://#{URI.encode_path(File.expand_path(path.to_s))}\r\n" }.to_slice
+      end
+      raise ArgumentError.new("a drag needs data") if data.empty?
+      overlay = Overlay.new(agent)
+      begin
+        overlay.press(@pointer, x, y)
+      rescue ex
+        agent.lock { overlay.close }
+        raise ex
+      end
+      Drag.new(agent, overlay, @pointer, data, actions)
+    end
+
+    private def agent : Agent
+      @agent ||= Agent.new(@display)
+    end
+
+    private def data_control : DataControl
+      @data_control ||= DataControl.new(agent)
+    end
+
     def closed? : Bool
       @closed
     end
@@ -160,6 +217,7 @@ module Poltergeist
         @pointer.release_all
       rescue Error
       end
+      @agent.try &.close
       @client.close
       @closed = true
       Nested.stop(@process, @dir)
