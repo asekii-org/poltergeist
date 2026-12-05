@@ -1,0 +1,40 @@
+module Poltergeist
+  # A connection to the compositor and the globals it announces.
+  private class Client
+    @globals = {} of String => {UInt32, UInt32}
+    @closed = false
+
+    def initialize(name : String)
+      @display = Wayland::LibWayland.wl_display_connect(name)
+      raise Error.new("cannot connect to Wayland display #{name}") if @display.null?
+      @registry = Wayland::WlDisplay.new(@display).get_registry
+      @registry.on_event do |opcode, args|
+        if opcode == Wayland::WlRegistry::ON_GLOBAL
+          @globals[Wayland.string(args, 1) || ""] = {args[0].u, args[2].u}
+        end
+      end
+      roundtrip
+    end
+
+    # Binds the global of *type*, at the highest version both sides know.
+    def bind(type : T.class) : T forall T
+      name, version = @globals[T::NAME]? || raise Error.new("the compositor has no #{T::NAME}")
+      @registry.bind(name, type, Math.min(version, T::VERSION))
+    end
+
+    # Sends what is queued and waits until the compositor handled it.
+    def roundtrip : Nil
+      raise Error.new("the Wayland connection is closed") if @closed
+      if Wayland::LibWayland.wl_display_roundtrip(@display) < 0
+        raise Error.new("the compositor closed the connection (error #{Wayland::LibWayland.wl_display_get_error(@display)})")
+      end
+      Wayland.raise_pending
+    end
+
+    def close : Nil
+      return if @closed
+      @closed = true
+      Wayland::LibWayland.wl_display_disconnect(@display)
+    end
+  end
+end

@@ -1,0 +1,22 @@
+name: poltergeist
+version: 0.1.0
+
+description: |
+  Drives keyboards and pointers for testing Wayland programs: a headless
+  sway session with virtual input devices, controlled from Crystal.
+
+authors:
+  - shpeckman
+
+crystal: ">= 1.22.0"
+
+license: MIT
+
+dependencies:
+  wayland:
+    github: asekii-org/wayland
+    version: "~> 0.1"
+
+libraries:
+  wayland-client: ">= 1.22"
+  xkbcommon: ">= 1.5"

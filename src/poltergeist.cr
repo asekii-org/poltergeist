@@ -1,0 +1,33 @@
+require "json"
+require "socket"
+require "file_utils"
+require "wayland"
+require "./poltergeist/lib"
+require "./poltergeist/input"
+require "./poltergeist/keymap"
+require "./poltergeist/keyboard"
+require "./poltergeist/pointer"
+require "./poltergeist/client"
+require "./poltergeist/sway"
+require "./poltergeist/virtual"
+require "./poltergeist/nested"
+
+# Keyboards and pointers that test programs drive, in a compositor of their
+# own.
+#
+# ```
+# Poltergeist::Nested.open(800, 600) do |session|
+#   session.export
+#   # start the program under test, then:
+#   session.keyboard.type("hello")
+#   session.pointer.move_to(100, 50)
+#   session.pointer.click
+# end
+# ```
+module Poltergeist
+  VERSION = {{ `shards version #{__DIR__}`.chomp.stringify }}
+
+  # Raised when the compositor cannot be started, reached or driven.
+  class Error < Exception
+  end
+end

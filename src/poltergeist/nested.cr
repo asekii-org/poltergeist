@@ -1,0 +1,176 @@
+module Poltergeist
+  # A headless sway compositor with a virtual keyboard and pointer, for
+  # driving Wayland programs in tests.
+  #
+  # ```
+  # Poltergeist::Nested.open do |session|
+  #   session.export # programs started from here connect to the session
+  #   window = MyApp.open
+  #   session.pointer.click
+  #   session.keyboard.type("hello")
+  # end
+  # ```
+  class Nested
+    # Returns the `WAYLAND_DISPLAY` name of the session.
+    getter display : String
+    getter keyboard : Keyboard
+    getter pointer : Pointer
+    getter output_width : Int32
+    getter output_height : Int32
+    getter scale : Float64 = 1.0
+
+    @process : Process
+    @dir : String
+    @client : Client
+    @sway : Sway
+    @closed = false
+
+    # Returns whether the *sway* executable can be found.
+    def self.available?(sway : String = "sway") : Bool
+      !Process.find_executable(sway).nil?
+    end
+
+    # Opens a session, yields it and closes it afterwards.
+    def self.open(output_width : Int32 = 1280, output_height : Int32 = 800, *, layout : String = "us",
+                  variant : String = "", sway : String = "sway", timeout : Time::Span = 5.seconds, & : Nested ->)
+      session = new(output_width, output_height, layout: layout, variant: variant, sway: sway, timeout: timeout)
+      begin
+        yield session
+      ensure
+        session.close
+      end
+    end
+
+    # Starts sway on one headless output of *output_width* × *output_height*
+    # pixels and connects a keyboard with the xkb *layout* and *variant*.
+    #
+    # Call `#close` when done, or use `.open`: the compositor runs until then.
+    # Raises `Error` when sway is missing, fails or does not start within
+    # *timeout*, and `ArgumentError` for an unknown layout or a bad size.
+    def initialize(@output_width : Int32 = 1280, @output_height : Int32 = 800, *, layout : String = "us",
+                   variant : String = "", sway : String = "sway", timeout : Time::Span = 5.seconds)
+      raise ArgumentError.new("output size must be positive") unless output_width > 0 && output_height > 0
+      executable = Process.find_executable(sway) || raise Error.new("#{sway} is not installed")
+      keymap = Keymap.new(layout, variant)
+      @dir = File.tempname("poltergeist")
+      Dir.mkdir(@dir)
+      display_file = File.join(@dir, "display")
+      log = File.join(@dir, "log")
+      File.write(File.join(@dir, "config"), <<-CONFIG)
+        output HEADLESS-1 resolution #{output_width}x#{output_height}
+        default_border none
+        focus_follows_mouse no
+        xwayland disable
+        exec sh -c 'echo $WAYLAND_DISPLAY > #{display_file}'
+        CONFIG
+      env = {
+        "WLR_BACKENDS"            => "headless",
+        "WLR_LIBINPUT_NO_DEVICES" => "1",
+        "WLR_RENDERER"            => "pixman",
+        "SWAYSOCK"                => File.join(@dir, "sock"),
+        "WAYLAND_DISPLAY"         => nil,
+        "DISPLAY"                 => nil,
+      }
+      @process = File.open(log, "w") do |io|
+        Process.new(executable, ["-c", File.join(@dir, "config")], env: env, output: io, error: io)
+      end
+      @display, @sway, @client, @keyboard, @pointer = begin
+        display = Nested.wait_for_display(@process, display_file, log, timeout)
+        client = Client.new(display)
+        seat = client.bind(Wayland::WlSeat)
+        keyboard = VirtualKeyboard.new(client, seat, keymap)
+        pointer = VirtualPointer.new(client, seat, {output_width, output_height})
+        client.roundtrip
+        {display, Sway.new(File.join(@dir, "sock")), client, keyboard.as(Keyboard), pointer.as(Pointer)}
+      rescue ex
+        Nested.stop(@process, @dir)
+        raise ex
+      end
+    end
+
+    protected def self.wait_for_display(process : Process, path : String, log : String, timeout : Time::Span) : String
+      deadline = Time.instant + timeout
+      loop do
+        if File.exists?(path) && !(name = File.read(path).strip).empty?
+          return name
+        end
+        if process.terminated?
+          raise Error.new("sway exited during start-up:\n#{tail(log)}")
+        end
+        if Time.instant > deadline
+          raise Error.new("sway did not start within #{timeout}:\n#{tail(log)}")
+        end
+        sleep 20.milliseconds
+      end
+    end
+
+    private def self.tail(path : String) : String
+      File.read_lines(path).last(20).join('\n')
+    rescue File::Error
+      ""
+    end
+
+    # Returns the output width in logical pixels.
+    def width : Int32
+      (@output_width / @scale).round.to_i
+    end
+
+    # Returns the output height in logical pixels.
+    def height : Int32
+      (@output_height / @scale).round.to_i
+    end
+
+    # Sets the output scale; windows get the new scale and a logical size
+    # of the output size divided by *scale*.
+    def scale=(scale : Float64) : Float64
+      raise ArgumentError.new("scale must be positive") unless scale > 0
+      command("output HEADLESS-1 scale #{scale}")
+      @scale = scale
+      @pointer.as(VirtualPointer).extent = {width, height}
+      scale
+    end
+
+    # Returns the environment a program needs to connect to the session.
+    def env : Hash(String, String)
+      {"WAYLAND_DISPLAY" => @display, "SWAYSOCK" => File.join(@dir, "sock")}
+    end
+
+    # Points this process at the session: sets `WAYLAND_DISPLAY` and
+    # `SWAYSOCK` so that windows opened afterwards appear in it.
+    def export : Nil
+      env.each { |key, value| ENV[key] = value }
+    end
+
+    # Runs the sway *command*, such as `"floating enable"`.
+    #
+    # Raises `Error` when sway refuses it.
+    def command(command : String) : Nil
+      @sway.command(command)
+    end
+
+    def closed? : Bool
+      @closed
+    end
+
+    # Releases held keys and buttons and stops the compositor.
+    def close : Nil
+      return if @closed
+      begin
+        @keyboard.release_all
+        @pointer.release_all
+      rescue Error
+      end
+      @client.close
+      @closed = true
+      Nested.stop(@process, @dir)
+    end
+
+    protected def self.stop(process : Process, dir : String) : Nil
+      unless process.terminated?
+        process.terminate
+        process.wait
+      end
+      FileUtils.rm_rf(dir)
+    end
+  end
+end
