@@ -2,6 +2,7 @@
 /lib/
 /bin/
 /.shards/
+/shard.override.yml
 *.dwarf
 
 # Libraries don't need dependency lock
