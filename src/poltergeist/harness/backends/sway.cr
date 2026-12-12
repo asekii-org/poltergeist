@@ -24,7 +24,9 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
 
   # Starts sway; *show* puts it in a window of the current session.
   def initialize(show : Bool, timeout : Time::Span = 10.seconds)
-    super(Keymap.new(nil, nil, nil, nil, 0))
+    # the keymap of the nested sway's virtual keyboard (us, pc105): left
+    # empty, xkbcommon would take the user's XKB_DEFAULT_* layout instead
+    super(Keymap.new("us", nil, "pc105", nil, 0))
     raise Error.new("-S needs a Wayland session") if show && !ENV["WAYLAND_DISPLAY"]?.presence
     @nested = begin
       Poltergeist::Nested.new(WIDTH, HEIGHT, visible: show, timeout: timeout)

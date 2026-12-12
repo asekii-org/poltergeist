@@ -233,8 +233,8 @@ A `Subject` may also declare extra case keys (`#keys`, validated in
 
 For a terminal emulator subclass `Poltergeist::Harness::Terminal`: cases
 take `size`, `font` and `run`, and the shell is `/bin/sh` with `PS1='$ '`,
-no `ENV` and its history in the case's output directory, so shell output
-matches on every machine.
+no `ENV`, its history in the case's output directory and the locale
+`C.UTF-8` (`LC_ALL`), so shell output matches on every machine.
 
 ```crystal
 class MyTerm < Poltergeist::Harness::Terminal

@@ -29,14 +29,15 @@ abstract class Poltergeist::Harness::Terminal < Poltergeist::Harness::Subject
     arguments(options(test), app_id)
   end
 
-  # Returns `/bin/sh` as the shell with the prompt `$ ` and its history in
-  # *dir*, so screenshots match on every machine.
+  # Returns `/bin/sh` as the shell with the prompt `$ `, its history in
+  # *dir* and the `C.UTF-8` locale, so screenshots match on every machine.
   def env(test : Case, dir : String) : Hash(String, String?)
     {
       "SHELL"    => "/bin/sh",
       "PS1"      => "$ ",
       "ENV"      => nil,
       "HISTFILE" => File.join(dir, "history"),
+      "LC_ALL"   => "C.UTF-8",
     } of String => String?
   end
 
