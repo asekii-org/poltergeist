@@ -55,18 +55,20 @@ session; `close` stops it. `Nested.open` does both around a block.
   `output_height` in buffer pixels.
 - `scale = 2.0`: changes the output scale.
 - `command("floating enable")`: runs a sway command.
+- `layout("fr")`, `layout("de", "nodeadkeys")`: switches the keyboard to
+  another xkb layout; windows get the new keymap.
 
 The window that last opened has keyboard focus.
 
 ### Keyboard
 
-| Method | Effect |
-|---|---|
-| `press(key)`, `release(key)`, `held?(key)` | one key |
-| `tap(key, mods = None)` | press and release, holding *mods* around it |
-| `hold(mods) { }` | hold modifiers while the block runs |
-| `type(text)` | type text with the session's layout (no AltGr levels) |
-| `release_all` | release everything still down |
+| Method                                     | Effect                                                |
+|--------------------------------------------|-------------------------------------------------------|
+| `press(key)`, `release(key)`, `held?(key)` | one key                                               |
+| `tap(key, mods = None)`                    | press and release, holding *mods* around it           |
+| `hold(mods) { }`                           | hold modifiers while the block runs                   |
+| `type(text)`                               | type text with the session's layout (no AltGr levels) |
+| `release_all`                              | release everything still down                         |
 
 Keys are `Poltergeist::Key` values named after their position on a US
 keyboard (`:a`, `:digit1`, `:enter`, `:left_shift`, `:f12`, `:keypad_add`);
@@ -74,15 +76,15 @@ modifiers are `Poltergeist::Mods` (`Shift`, `Control`, `Alt`, `Super`).
 
 ### Pointer
 
-| Method | Effect |
-|---|---|
-| `move_to(x, y)` | absolute position in logical pixels |
-| `move_by(dx, dy)` | relative motion, as a mouse sends |
-| `press(button)`, `release(button)`, `held?(button)` | one button |
-| `click(button = Left, count = 1)` | clicks in a row (double click: `count: 2`) |
-| `wheel(dy:, dx:)` | wheel notches, positive is down and right |
-| `scroll(dy:, dx:)`, `scroll_end` | touchpad scrolling in pixels, then lifting the fingers |
-| `release_all` | release every button |
+| Method                                              | Effect                                                 |
+|-----------------------------------------------------|--------------------------------------------------------|
+| `move_to(x, y)`                                     | absolute position in logical pixels                    |
+| `move_by(dx, dy)`                                   | relative motion, as a mouse sends                      |
+| `press(button)`, `release(button)`, `held?(button)` | one button                                             |
+| `click(button = Left, count = 1)`                   | clicks in a row (double click: `count: 2`)             |
+| `wheel(dy:, dx:)`                                   | wheel notches, positive is down and right              |
+| `scroll(dy:, dx:)`, `scroll_end`                    | touchpad scrolling in pixels, then lifting the fingers |
+| `release_all`                                       | release every button                                   |
 
 Buttons are `Poltergeist::Button`: `Left`, `Right`, `Middle`, `Back`,
 `Forward`.
@@ -92,11 +94,11 @@ Buttons are `Poltergeist::Button`: `Left`, `Right`, `Middle`, `Back`,
 `session.clipboard` and `session.primary_selection` (pasted with the
 middle button) are `Poltergeist::Clipboard`s:
 
-| Method | Effect |
-|---|---|
-| `text = "..."` | offers text under the usual text MIME types |
-| `set({"image/png" => bytes})` | offers bytes under MIME types of your choice |
-| `clear` | empties it |
+| Method                        | Effect                                               |
+|-------------------------------|------------------------------------------------------|
+| `text = "..."`                | offers text under the usual text MIME types          |
+| `set({"image/png" => bytes})` | offers bytes under MIME types of your choice         |
+| `clear`                       | empties it                                           |
 | `mimes`, `read(mime)`, `text` | what it holds; nil when nothing or after the timeout |
 
 While the program under test holds the clipboard, it must take its events
@@ -132,13 +134,13 @@ it ended without a drop.
 `session.input_method` composes text into the focused text field as an
 IME does:
 
-| Method | Effect |
-|---|---|
-| `active?` | whether a text field takes input |
-| `surrounding_text`, `cursor`, `anchor`, `purpose`, `hints` | what the field reports |
-| `preedit(text, cursor_begin, cursor_end)` | shows text being composed; `""` clears it |
-| `commit(text)` | inserts text |
-| `delete_surrounding(before:, after:)` | deletes bytes around the cursor |
+| Method                                                     | Effect                                    |
+|------------------------------------------------------------|-------------------------------------------|
+| `active?`                                                  | whether a text field takes input          |
+| `surrounding_text`, `cursor`, `anchor`, `purpose`, `hints` | what the field reports                    |
+| `preedit(text, cursor_begin, cursor_end)`                  | shows text being composed; `""` clears it |
+| `commit(text)`                                             | inserts text                              |
+| `delete_surrounding(before:, after:)`                      | deletes bytes around the cursor           |
 
 ### Screenshots
 
@@ -280,12 +282,13 @@ escapes below. Coordinates are logical pixels in the window's client
 area. Goldens live in `goldens/<case>/<shot>.png` next to the cases
 file.
 
-| Key                | Meaning                     | Default    |
-|--------------------|-----------------------------|------------|
-| `at: X Y`          | position of the client area | `100 100`  |
-| `timeout: SECONDS` | limit for the whole case    | `30`       |
-| `modes: [MODE, …]` | runs only in these modes    | every mode |
-| `steps: [STEP, …]` | the steps below, in order   |            |
+| Key                        | Meaning                             | Default    |
+|----------------------------|-------------------------------------|------------|
+| `at: X Y`                  | position of the client area         | `100 100`  |
+| `timeout: SECONDS`         | limit for the whole case            | `30`       |
+| `modes: [MODE, …]`         | runs only in these modes            | every mode |
+| `layout: LAYOUT [VARIANT]` | xkb keyboard layout, sway mode only | `us`       |
+| `steps: [STEP, …]`         | the steps below, in order           |            |
 
 `Poltergeist::Harness::Terminal` adds:
 
@@ -295,28 +298,28 @@ file.
 | `font: NAME`      | font; a path with `/` is relative to the cases file | `Terminal#default_font` |
 | `run: COMMAND`    | shell command (`sh -c`)                             | `exec sleep infinity`   |
 
-| Step                                                    | Meaning                                              |
-|---------------------------------------------------------|------------------------------------------------------|
-| `expect TEXT`                                           | waits for the line TEXT on the FIFO                  |
-| `type TEXT`                                             | types TEXT                                           |
-| `key COMBO...`                                          | presses combinations: `ctrl+shift+c`, `Return`       |
-| `press KEY` / `release KEY`                             | holds or releases a key                              |
-| `move X Y`                                              | moves the pointer                                    |
+| Step                                                    | Meaning                                                                      |
+|---------------------------------------------------------|------------------------------------------------------------------------------|
+| `expect TEXT`                                           | waits for the line TEXT on the FIFO                                          |
+| `type TEXT`                                             | types TEXT                                                                   |
+| `key COMBO...`                                          | presses combinations: `ctrl+shift+c`, `Return`                               |
+| `press KEY` / `release KEY`                             | holds or releases a key                                                      |
+| `move X Y`                                              | moves the pointer                                                            |
 | `click [BUTTON] [COUNT] [on TEXT]`                      | clicks (`left`, `middle`, `right`; default `left 1`), on what TEXT describes |
-| `point TEXT`                                            | moves the pointer to what TEXT describes             |
-| `down [BUTTON]` / `up [BUTTON]`                         | presses or releases a button                         |
-| `drag X1 Y1 X2 Y2 [BUTTON]`                             | drags from the first point to the second             |
-| `scroll DY [DX]`                                        | wheel clicks; positive is down or right              |
-| `sleep MS`                                              | waits                                                |
-| `settle`                                                | waits until the window stops changing                |
-| `shoot NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...` | screenshots and compares with the golden             |
-| `clipboard TEXT`                                        | the clipboard equals TEXT within 3 s                 |
-| `copy TEXT`                                             | puts TEXT on the clipboard                           |
-| `resize WIDTH HEIGHT`                                   | resizes the client area                              |
-| `title TEXT`                                            | the window title equals TEXT within 3 s              |
-| `close`                                                 | closes the window; the app must exit                 |
-| `exit [CODE]`                                           | the app exits, optionally with status CODE           |
-| `see TEXT`                                              | the window looks as the statement TEXT says          |
+| `point TEXT`                                            | moves the pointer to what TEXT describes                                     |
+| `down [BUTTON]` / `up [BUTTON]`                         | presses or releases a button                                                 |
+| `drag X1 Y1 X2 Y2 [BUTTON]`                             | drags from the first point to the second                                     |
+| `scroll DY [DX]`                                        | wheel clicks; positive is down or right                                      |
+| `sleep MS`                                              | waits                                                                        |
+| `settle`                                                | waits until the window stops changing                                        |
+| `shoot NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...` | screenshots and compares with the golden                                     |
+| `clipboard TEXT`                                        | the clipboard equals TEXT within 3 s                                         |
+| `copy TEXT`                                             | puts TEXT on the clipboard                                                   |
+| `resize WIDTH HEIGHT`                                   | resizes the client area                                                      |
+| `title TEXT`                                            | the window title equals TEXT within 3 s                                      |
+| `close`                                                 | closes the window; the app must exit                                         |
+| `exit [CODE]`                                           | the app exits, optionally with status CODE                                   |
+| `see TEXT`                                              | the window looks as the statement TEXT says                                  |
 
 Text arguments decode `\n`, `\r`, `\t`, `\e`, `\s`, `\\`, `\xHH` and
 `\u{H...}`.

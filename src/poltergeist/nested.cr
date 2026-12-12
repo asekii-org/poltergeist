@@ -150,6 +150,14 @@ module Poltergeist
       scale
     end
 
+    # Switches the keyboard to the xkb *layout* and *variant*, releasing
+    # every key; windows get the new keymap.
+    #
+    # Raises `ArgumentError` for an unknown layout.
+    def layout(layout : String, variant : String = "") : Nil
+      @keyboard.as(VirtualKeyboard).keymap = Keymap.new(layout, variant)
+    end
+
     # Returns the environment a program needs to connect to the session.
     def env : Hash(String, String)
       {"WAYLAND_DISPLAY" => @display, "SWAYSOCK" => File.join(@dir, "sock")}

@@ -61,7 +61,7 @@ class Poltergeist::Harness::Case
 
   private BUTTONS = {"left", "middle", "right"}
   # The keys every case takes besides `steps` and the subject's keys.
-  private HEADERS = {"at", "timeout", "modes"}
+  private HEADERS = {"at", "timeout", "modes", "layout"}
   private alias Node = YAML::Nodes::Node
 
   getter name : String
@@ -74,6 +74,10 @@ class Poltergeist::Harness::Case
   getter timeout : Time::Span = 30.seconds
   # Returns the modes the case runs in; empty for every mode.
   getter modes = [] of String
+  # Returns the keyboard layout the case types with, nil for the mode's.
+  getter layout : String?
+  # Returns the variant of `#layout`, nil for its default.
+  getter variant : String?
   # :nodoc:
   getter steps = [] of Step
   @fields = {} of String => Field
@@ -197,6 +201,10 @@ class Poltergeist::Harness::Case
       raise Error.new("modes wants MODE...") if args.empty?
       args.each { |mode| raise Error.new("unknown mode #{mode}") unless MODES.includes?(mode) }
       @modes = args
+    when "layout"
+      raise Error.new("layout wants LAYOUT [VARIANT]") unless 1 <= args.size <= 2
+      @layout = args[0]
+      @variant = args[1]?
     when "at"
       raise Error.new("at wants X Y") unless args.size == 2
       @x = Case.int(args[0])

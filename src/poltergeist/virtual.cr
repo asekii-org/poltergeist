@@ -20,6 +20,17 @@ module Poltergeist
       @client.roundtrip
     end
 
+    # Releases every key and types with *keymap* from now on.
+    def keymap=(keymap : Keymap) : Keymap
+      release_all
+      LibXkb.xkb_state_unref(@state)
+      @keymap = keymap
+      @state = LibXkb.xkb_state_new(keymap.to_unsafe)
+      upload(keymap.text)
+      @client.roundtrip
+      keymap
+    end
+
     # The keymap goes in a memory file, with the terminating NUL.
     private def upload(text : String) : Nil
       fd = LibSys.memfd_create("poltergeist-keymap", LibSys::MFD_CLOEXEC)

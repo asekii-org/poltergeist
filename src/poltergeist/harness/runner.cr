@@ -66,6 +66,7 @@ class Poltergeist::Harness::Runner
     deadline = Time.instant + test.timeout
     app = nil
     begin
+      @backend.layout(test.layout, test.variant)
       program, args = @backend.command(@options.binary, @subject.arguments(test, app_id))
       env = @backend.env(app_id, dir).merge(@subject.env(test, dir))
       app = App.new(program, args, env, app_id, dir, File.join(dir, "#{@subject.name}.log"))

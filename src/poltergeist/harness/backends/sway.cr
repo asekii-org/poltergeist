@@ -20,6 +20,7 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
 
   @nested : Poltergeist::Nested
   @app_id = ""
+  @layout = {"us", ""}
   getter client : Rect = Rect.new(0, 0, 0, 0)
 
   # Starts sway; *show* puts it in a window of the current session.
@@ -34,6 +35,18 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
       raise Error.new(ex.message)
     end
     SETTINGS.each { |setting| run(setting) }
+  end
+
+  def layout(layout : String?, variant : String?) : Nil
+    wanted = {layout || "us", variant || ""}
+    return if wanted == @layout
+    @keymap = Keymap.new(wanted[0], wanted[1].presence, "pc105", nil, 0)
+    begin
+      poltergeist { @nested.layout(*wanted) }
+    rescue ex : ArgumentError
+      raise Error.new(ex.message)
+    end
+    @layout = wanted
   end
 
   def tool_env : Hash(String, String?)

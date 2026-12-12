@@ -34,7 +34,9 @@ opened afterwards land in the session. For child processes pass
   variant: "", sway: "sway", timeout: 5.seconds)`; `Nested.open(...) { }`
   closes for you. `close` is idempotent; the compositor runs until then.
 - `display`, `env`, `export`, `width`/`height` (logical),
-  `output_width`/`output_height`, `scale=`, `command(sway_command)`.
+  `output_width`/`output_height`, `scale=`, `command(sway_command)`,
+  `layout(layout, variant = "")` (switches the virtual keyboard's keymap,
+  releasing held keys; `ArgumentError` for an unknown layout).
 - `keyboard`: `press`, `release`, `held?`, `tap(key, mods)`,
   `hold(mods) { }`, `type(text)`, `release_all`. Keys are evdev-coded
   `Poltergeist::Key` (US position names: `:a`, `:digit1`, `:enter`,
@@ -100,6 +102,10 @@ opened afterwards land in the session. For child processes pass
   pointer, stops on a real Escape press with exit 130 "aborted by Escape")
   and `sway` (nested headless sway, for CI; `-S` shows it as a window).
 - Cases file grammar (keys, steps, escapes) is in README.md "Cases file".
+  Key `layout: LAYOUT [VARIANT]` types the case on that xkb layout (`key`
+  and `type` name what the layout types: on `fr`, `key ctrl+q` presses
+  the key in the place of A); sway mode only, other modes fail the case
+  "layout needs mode sway".
   The app gets `POLTERGEIST_FIFO` (`echo LINE > "$POLTERGEIST_FIFO"` pairs
   with step `expect LINE`), `POLTERGEIST_DIR`, and `SWAYSOCK` in sway mode.
 - Gotcha: `drag` across text selects by character cells and may overshoot;

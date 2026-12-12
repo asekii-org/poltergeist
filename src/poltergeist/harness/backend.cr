@@ -25,6 +25,12 @@ abstract class Poltergeist::Harness::Backend
     {binary, args}
   end
 
+  # Types with the xkb *layout* and *variant* from now on; nil for the
+  # backend's own. Raises `Error` when the backend cannot switch layouts.
+  def layout(layout : String?, variant : String?) : Nil
+    raise Error.new("layout needs mode sway; this mode types with the desktop's layout") if layout
+  end
+
   # Returns the environment to add for the app of *app_id* in *dir*.
   def env(app_id : String, dir : String) : Hash(String, String?)
     tool_env
