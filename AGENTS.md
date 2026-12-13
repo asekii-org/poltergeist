@@ -68,7 +68,8 @@ opened afterwards land in the session. For child processes pass
 ## Live desktop
 
 - `Live.new(display = ENV["WAYLAND_DISPLAY"], layout: nil, variant: "",
-  stop: Key::Escape, settle: 500.milliseconds, pace: 4.milliseconds)`;
+  stop: Key::Escape, settle: 500.milliseconds, pace: 4.milliseconds,
+  grab_wait: Time::Span.zero)`;
   `Live.open(...) { }`. Devices are made on first use of `keyboard`,
   `pointer`, `touch`, `tablet` and named `poltergeist <kind> <pid>`.
 - Input goes to whatever has focus on the real desktop: check the target
@@ -78,11 +79,18 @@ opened afterwards land in the session. For child processes pass
   that re-emits it, or sends it to another machine) prints once to stderr
   `note: another program grabbed NAME; its input goes where that program
   sends it`. Input continues; where it lands is up to that program.
-- Motion or a press right after a button release waits 40 ms: libinput
-  delays the release by its debounce window but not motion.
+- Such a tool grabs a new keyboard a moment later (sshbridge: within
+  2 s); keys sent before may be lost or lose their modifiers. `grab_wait`
+  makes a new keyboard wait up to that long for a grab, ending early once
+  it happens; harness mode `kde` makes its keyboard first, waiting 3 s.
+- Motion, the wheel or a press right after a button release waits 40 ms:
+  libinput delays the release by its debounce window but not motion or
+  the wheel.
 - `keyboard` uses the compositor's keymap (or `layout:`). `pointer`
   `move_to` maps over the workspace bounding box (`x`, `y`, `width`,
-  `height`, `screens`); `scroll` raises `Error` (use `wheel`).
+  `height`, `screens`); `scroll`/`scroll_end` move two fingers on a
+  touchpad of their own (`poltergeist touchpad PID`), about a pixel a
+  unit.
 - `touch`: `down/move/up(x, y, finger = 0)`, `down?`, `tap`, `swipe`,
   `release_all`, `area=`. `tablet`: `hover`, `draw(x, y, pressure 0..1)`,
   `stroke`, `lift`, `leave`, `press/release(StylusButton)`, `held?`,
@@ -105,7 +113,8 @@ opened afterwards land in the session. For child processes pass
 - CLI: `HARNESS [-m kde|sway] [-S] [-b BINARY] [-c FILE] [-o DIR] [-u] [-x]
   [-v] [CASE...]`, `HARNESS setup` (once per executable path, for KWin
   ScreenShot2). Exit 0 pass, 1 a case failed, 2 usage/cases error.
-  Output in `out/<case>/` (log, shots, `<shot>.diff.png`). Goldens sit
+  Output in `out/<case>/` (log, `fifo.log` of the FIFO's lines, shots,
+  `<shot>.diff.png`); a failed `expect` names the last line it skipped. Goldens sit
   next to the cases file: `goldens/<mode>/<case>/<shot>.png` (`kde`,
   `sway`), else the shared `goldens/<case>/<shot>.png`; `-u` writes the
   mode's own.
@@ -118,7 +127,10 @@ opened afterwards land in the session. For child processes pass
   `wl-paste` maps on clipboard changes), the next key or shot activates
   the app again and prints `note: took the focus back from CLASS (pid N)`;
   focus going to the app's own other window, or to none, fails "the
-  window lost the keyboard focus to …".
+  window lost the keyboard focus to …". Activating it retries for 1 s,
+  then fails "the window did not get the keyboard focus; CLASS has it".
+  Steps `free-focus` and `unfocus` stop the taking back until `focus`:
+  keys then reach a dock of the app (a quick terminal).
 - Cases file grammar (keys, steps, escapes) is in README.md "Cases file".
   Key `layout: LAYOUT [VARIANT]` types the case on that xkb layout (`key`
   and `type` name what the layout types: on `fr`, `key ctrl+q` presses

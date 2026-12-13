@@ -26,6 +26,10 @@ class Poltergeist::Harness::Runner
 
   @input : Input
   @app : App? = nil
+  # What docks kept off the screen's edges when the case opened, for `reserved`.
+  @reserved : {Int32, Int32, Int32, Int32}? = nil
+  # Set by `free-focus`: typing leaves the focus where the desktop put it.
+  @free_focus = false
   @count = 0
 
   def initialize(@options : Options, @backend : Backend, @subject : Subject)
@@ -70,8 +74,10 @@ class Poltergeist::Harness::Runner
       @backend.layout(test.layout, test.variant)
       program, args = @backend.command(@options.binary, @subject.arguments(test, app_id))
       env = @backend.env(app_id, dir).merge(@subject.env(test, dir))
+      @reserved = test.steps.any?(Case::Steps::Reserved) ? @backend.reserved : nil
       app = App.new(program, args, env, app_id, dir, File.join(dir, "#{@subject.name}.log"))
       @app = app
+      @free_focus = false
       @backend.open(app, test, left(deadline))
       settle(deadline)
       test.steps.each do |step|
@@ -111,16 +117,17 @@ class Poltergeist::Harness::Runner
     case step
     in Case::Steps::Expect
       unless app.expect(step.text, left(deadline))
-        raise Failure.new("#{at}: no line #{step.text.inspect} from the fifo")
+        last = app.skipped.try { |line| ", the last was #{line.inspect}" }
+        raise Failure.new("#{at}: no line #{step.text.inspect} from the fifo#{last}")
       end
     in Case::Steps::Type
-      @backend.focus
+      @backend.focus unless @free_focus
       @input.type(step.text)
     in Case::Steps::Key
-      @backend.focus
+      @backend.focus unless @free_focus
       step.combos.each { |combo| @input.combo(combo) }
     in Case::Steps::Hold
-      @backend.focus
+      @backend.focus unless @free_focus
       @input.key(step.key, step.down)
     in Case::Steps::Move
       @input.move(step.x, step.y)
@@ -134,10 +141,22 @@ class Poltergeist::Harness::Runner
       @input.drag({step.x1, step.y1}, {step.x2, step.y2}, Input.button(step.button))
     in Case::Steps::Scroll
       @input.scroll(step.dy, step.dx)
+    in Case::Steps::Swipe
+      @input.swipe(step.dy, step.dx)
+    in Case::Steps::Preedit
+      @backend.preedit(step.text)
+    in Case::Steps::Commit
+      @backend.commit(step.text)
     in Case::Steps::Sleep
       sleep step.time
     in Case::Steps::Settle
       settle(deadline)
+    in Case::Steps::Blinks
+      blinks(step)
+    in Case::Steps::Steady
+      steady(step)
+    in Case::Steps::Changes
+      changes(step)
     in Case::Steps::Shoot
       shoot(step, test, dir, deadline)
     in Case::Steps::Clipboard
@@ -149,6 +168,22 @@ class Poltergeist::Harness::Runner
       settle(deadline)
     in Case::Steps::Title
       title(step.text, deadline) || raise Failure.new("#{at}: title is #{@backend.title.inspect}, expected #{step.text.inspect}")
+    in Case::Steps::WindowState
+      window_state(step.state, deadline) ||
+        raise Failure.new("#{at}: the window is #{@backend.window_state || "gone"}, expected #{step.state}")
+    in Case::Steps::Unfocus
+      @backend.unfocus
+    in Case::Steps::FreeFocus
+      @free_focus = true
+      @backend.free_focus
+    in Case::Steps::Focus
+      @free_focus = false
+      @backend.focus
+    in Case::Steps::Attention
+      attention(deadline) || raise Failure.new("#{at}: the window asked for no attention")
+    in Case::Steps::Reserved
+      reserved(step.edge, deadline) ||
+        raise Failure.new("#{at}: docks keep #{@backend.reserved.join(" ")} pixels (top right bottom left) off the screen's edges, #{@reserved.try(&.join(" "))} at the start; expected #{step.edge == "none" ? "no change" : "more on the #{step.edge}"}")
     in Case::Steps::Close
       @backend.close_window
       app.wait(left(deadline)) || raise Failure.new("#{at}: #{@subject.name} did not exit after close")
@@ -196,6 +231,44 @@ class Poltergeist::Harness::Runner
     end
   end
 
+  # Passes once the window has changed and come back to a look it had,
+  # as blinking text or a blinking cursor does.
+  private def blinks(step : Case::Steps::Blinks) : Nil
+    seen = [@backend.shot]
+    until_time = Time.instant + step.time
+    while Time.instant < until_time
+      sleep 40.milliseconds
+      check_stop
+      now = @backend.shot
+      next if now == seen.last
+      return if seen.any? { |s| s == now }
+      seen << now
+    end
+    raise Failure.new("line #{step.line}: the window #{seen.size == 1 ? "did not change" : "changed but did not come back"} within #{step.time.total_milliseconds.to_i} ms")
+  end
+
+  # Passes when the window does not change for the step's time.
+  private def steady(step : Case::Steps::Steady) : Nil
+    first = @backend.shot
+    until_time = Time.instant + step.time
+    while Time.instant < until_time
+      sleep 40.milliseconds
+      check_stop
+      raise Failure.new("line #{step.line}: the window changed within #{step.time.total_milliseconds.to_i} ms") unless @backend.shot == first
+    end
+  end
+
+  private def changes(step : Case::Steps::Changes) : Nil
+    first = @backend.shot
+    until_time = Time.instant + step.time
+    while Time.instant < until_time
+      sleep 20.milliseconds
+      check_stop
+      return unless @backend.shot == first
+    end
+    raise Failure.new("line #{step.line}: the window did not change within #{step.time.total_milliseconds.to_i} ms")
+  end
+
   private def shoot(step : Case::Steps::Shoot, test : Case, dir : String, deadline : Time::Instant) : Nil
     actual = settle(deadline)
     actual_path = File.join(dir, "#{step.name}.png")
@@ -226,6 +299,38 @@ class Poltergeist::Harness::Runner
       if Time.instant >= stop
         raise Failure.new("line #{step.line}: clipboard is #{last.inspect}, expected #{step.text.inspect}")
       end
+      sleep 100.milliseconds
+    end
+  end
+
+  # Waits up to 3 s for docks to keep more of *edge* off than at the
+  # case's start, or for *none* no more than then.
+  private def reserved(edge : String, deadline : Time::Instant) : Bool
+    start = @reserved || return false
+    index = {"top", "right", "bottom", "left"}.index(edge)
+    stop = Math.min(deadline, Time.instant + 3.seconds)
+    loop do
+      now = @backend.reserved
+      return true if index ? now[index] > start[index] : now == start
+      return false if Time.instant >= stop
+      sleep 50.milliseconds
+    end
+  end
+
+  private def attention(deadline : Time::Instant) : Bool
+    stop = Math.min(deadline, Time.instant + 3.seconds)
+    loop do
+      return true if @backend.attention?
+      return false if Time.instant >= stop
+      sleep 100.milliseconds
+    end
+  end
+
+  private def window_state(state : String, deadline : Time::Instant) : Bool
+    stop = Math.min(deadline, Time.instant + 3.seconds)
+    loop do
+      return true if @backend.window_state == state
+      return false if Time.instant >= stop
       sleep 100.milliseconds
     end
   end

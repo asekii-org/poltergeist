@@ -220,6 +220,12 @@ module Poltergeist
       @sway.command(command)
     end
 
+    # Returns the room docks keep other windows off on the output:
+    # `{top, right, bottom, left}` logical pixels.
+    def reserved : {Int32, Int32, Int32, Int32}
+      @sway.reserved
+    end
+
     # Returns the windows on the output, floating ones included.
     def windows : Array(Window)
       @sway.windows

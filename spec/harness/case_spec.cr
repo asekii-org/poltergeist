@@ -110,6 +110,8 @@ describe Poltergeist::Harness::Case do
           - scroll -3 1
           - sleep 50
           - settle
+          - blinks
+          - steady 900
           - shoot out tolerance=4 pixels=10 mask=0,0,5,6
           - clipboard x y
           - copy z
@@ -122,6 +124,16 @@ describe Poltergeist::Harness::Case do
           - point the Save button
           - click on the OK button
           - click right 2 on a\tb
+          - window maximized
+          - unfocus
+          - attention
+          - swipe -200 5
+          - preedit ni hao
+          - commit 你好
+          - changes 300
+          - reserved bottom
+          - free-focus
+          - focus
       YAML
     c.steps.should eq([
       Steps::Expect.new(3, "done"),
@@ -138,18 +150,30 @@ describe Poltergeist::Harness::Case do
       Steps::Scroll.new(14, -3, 1),
       Steps::Sleep.new(15, 50.milliseconds),
       Steps::Settle.new(16),
-      Steps::Shoot.new(17, "out", 4, 10, [Poltergeist::Harness::Rect.new(0, 0, 5, 6)]),
-      Steps::Clipboard.new(18, "x y"),
-      Steps::Copy.new(19, "z"),
-      Steps::Resize.new(20, 300, 200),
-      Steps::Title.new(21, "hello"),
-      Steps::Close.new(22),
-      Steps::Exit.new(23, 3),
-      Steps::Type.new(24, "a: b #c"),
-      Steps::See.new(25, "an error dialog"),
-      Steps::Point.new(26, "the Save button"),
-      Steps::Click.new(27, "left", 1, "the OK button"),
-      Steps::Click.new(28, "right", 2, "a\tb"),
+      Steps::Blinks.new(17, 2000.milliseconds),
+      Steps::Steady.new(18, 900.milliseconds),
+      Steps::Shoot.new(19, "out", 4, 10, [Poltergeist::Harness::Rect.new(0, 0, 5, 6)]),
+      Steps::Clipboard.new(20, "x y"),
+      Steps::Copy.new(21, "z"),
+      Steps::Resize.new(22, 300, 200),
+      Steps::Title.new(23, "hello"),
+      Steps::Close.new(24),
+      Steps::Exit.new(25, 3),
+      Steps::Type.new(26, "a: b #c"),
+      Steps::See.new(27, "an error dialog"),
+      Steps::Point.new(28, "the Save button"),
+      Steps::Click.new(29, "left", 1, "the OK button"),
+      Steps::Click.new(30, "right", 2, "a\tb"),
+      Steps::WindowState.new(31, "maximized"),
+      Steps::Unfocus.new(32),
+      Steps::Attention.new(33),
+      Steps::Swipe.new(34, -200, 5),
+      Steps::Preedit.new(35, "ni hao"),
+      Steps::Commit.new(36, "你好"),
+      Steps::Changes.new(37, 300.milliseconds),
+      Steps::Reserved.new(38, "bottom"),
+      Steps::FreeFocus.new(39),
+      Steps::Focus.new(40),
     ] of Poltergeist::Harness::Case::Step)
   end
 
@@ -167,6 +191,7 @@ describe Poltergeist::Harness::Case do
   it "rejects bad steps and arguments with their line" do
     error_of("a:\n  steps:\n    - settle\n    - jump\n").should eq("/cases/cases.yml:4: unknown command jump")
     error_of("a:\n  steps:\n    - size 10x10\n").should eq("/cases/cases.yml:3: unknown command size")
+    error_of("a:\n  steps:\n    - window tall\n").should start_with("/cases/cases.yml:3: ")
     error_of("a:\n  steps:\n    - type a: b\n").should contain(":3: not a string; quote text")
     error_of("a:\n  size: 10\n").should eq("/cases/cases.yml:2: size wants COLSxROWS")
     error_of("a:\n  steps: [click wheel 2]\n").should contain("click wants")

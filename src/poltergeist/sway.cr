@@ -1,9 +1,11 @@
 module Poltergeist
   # sway's IPC socket.
   private class Sway
-    MAGIC       = "i3-ipc"
-    RUN_COMMAND = 0_u32
-    GET_TREE    = 4_u32
+    MAGIC          = "i3-ipc"
+    RUN_COMMAND    = 0_u32
+    GET_WORKSPACES = 1_u32
+    GET_OUTPUTS    = 3_u32
+    GET_TREE       = 4_u32
 
     def initialize(@path : String)
     end
@@ -23,13 +25,24 @@ module Poltergeist
       windows
     end
 
+    # Returns the room docks leave other windows on the focused output:
+    # `{top, right, bottom, left}` logical pixels.
+    def reserved : {Int32, Int32, Int32, Int32}
+      workspace = message(GET_WORKSPACES, "").as_a.find(&.["focused"].as_bool) || raise Error.new("sway has no focused workspace")
+      output = message(GET_OUTPUTS, "").as_a.find(&.["name"].==(workspace["output"])) || raise Error.new("sway has no output #{workspace["output"]}")
+      a, o = workspace["rect"], output["rect"]
+      {a["y"].as_i - o["y"].as_i, o["x"].as_i + o["width"].as_i - a["x"].as_i - a["width"].as_i,
+       o["y"].as_i + o["height"].as_i - a["y"].as_i - a["height"].as_i, a["x"].as_i - o["x"].as_i}
+    end
+
     private def collect(node : JSON::Any, windows : Array(Window)) : Nil
       if node["pid"]?
         rect = node["rect"]
         content = node["window_rect"]
         windows << Window.new(node["id"].as_i64, node["app_id"]?.try(&.as_s?), node["name"]?.try(&.as_s?),
           node["pid"].as_i64.to_i32, rect["x"].as_i + content["x"].as_i, rect["y"].as_i + content["y"].as_i,
-          content["width"].as_i, content["height"].as_i, node["focused"].as_bool)
+          content["width"].as_i, content["height"].as_i, node["focused"].as_bool,
+          (node["fullscreen_mode"]?.try(&.as_i?) || 0) != 0, node["urgent"]?.try(&.as_bool?) || false)
       end
       {"nodes", "floating_nodes"}.each do |key|
         node[key]?.try(&.as_a.each { |child| collect(child, windows) })

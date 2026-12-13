@@ -14,7 +14,7 @@ class Poltergeist::Harness::KWin
   # A window as KWin reports it; *frame* includes decorations, *client* not,
   # *buffer* is its surface including client-side shadows.
   record Window, id : String, caption : String, pid : Int64, frame : Rect, client : Rect, buffer : Rect,
-    active : Bool
+    active : Bool, state : String, attention : Bool = false
 
   private SERVICE   = "org.kde.KWin"
   private INTERFACE = "org.poltergeist.Harness"
@@ -146,7 +146,9 @@ class Poltergeist::Harness::KWin
         function info(w) {
           return {id: String(w.internalId), caption: String(w.caption), pid: w.pid,
                   frame: rect(w.frameGeometry), client: rect(w.clientGeometry), buffer: rect(w.bufferGeometry),
-                  active: w.active};
+                  active: w.active, attention: w.demandsAttention,
+                  state: w.minimized ? "minimized" : w.fullScreen ? "fullscreen" :
+                         w.maximizeMode == 3 ? "maximized" : "normal"};
         }
         var out;
         try { var v = (function () { #{body} })(); out = {value: v === undefined ? null : v}; }
@@ -220,6 +222,15 @@ class Poltergeist::Harness::KWin
       JS
   end
 
+  # Activates the desktop's own window, so no other window has the focus.
+  def activate_desktop : Nil
+    eval(<<-JS)
+      var d = workspace.windowList().find(function (w) { return w.desktopWindow; });
+      if (!d) throw "no desktop window";
+      workspace.activeWindow = d;
+      JS
+  end
+
   # Resizes the client area to *width* by *height* pixels.
   def resize(cls : String, width : Int32, height : Int32) : Window
     parse_window(eval(<<-JS))
@@ -248,6 +259,17 @@ class Poltergeist::Harness::KWin
     {number(v[0]), number(v[1])}
   end
 
+  # Returns the room panels and docks keep windows off on the active
+  # screen: `{top, right, bottom, left}` logical pixels.
+  def reserved : {Int32, Int32, Int32, Int32}
+    v = eval(<<-JS)
+      var s = workspace.activeScreen, g = s.geometry;
+      var a = workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop);
+      return [a.y - g.y, g.x + g.width - a.x - a.width, g.y + g.height - a.y - a.height, a.x - g.x];
+      JS
+    {number(v[0]), number(v[1]), number(v[2]), number(v[3])}
+  end
+
   # Returns the bounding box of all outputs in logical coordinates.
   def desktop : Rect
     parse_rect(eval("return rect(workspace.virtualScreenGeometry);"))
@@ -255,7 +277,8 @@ class Poltergeist::Harness::KWin
 
   private def parse_window(v : JSON::Any) : Window
     Window.new(v["id"].as_s, v["caption"].as_s, number(v["pid"]).to_i64,
-      parse_rect(v["frame"]), parse_rect(v["client"]), parse_rect(v["buffer"]), v["active"].as_bool)
+      parse_rect(v["frame"]), parse_rect(v["client"]), parse_rect(v["buffer"]), v["active"].as_bool,
+      v["state"]?.try(&.as_s?) || "normal", v["attention"]?.try(&.as_bool?) || false)
   end
 
   private def parse_rect(v : JSON::Any) : Rect

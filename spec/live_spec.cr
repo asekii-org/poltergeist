@@ -104,7 +104,23 @@ describe Poltergeist::Live do
         {KEY, 0x110_u16, 1}, {KEY, 0x110_u16, 0},
         {REL, 8_u16, -2}, {REL, 11_u16, -240},
       ])
-      expect_raises(Poltergeist::Error, /Nested/) { pointer.scroll(dy: 5.0) }
+      grab.close
+    end
+  end
+
+  it "scrolls with two fingers on a touchpad and lifts them" do
+    live do |session|
+      pointer = session.pointer
+      pointer.scroll(dy: 10.0)
+      grab = Grab.new("poltergeist touchpad #{Process.pid}")
+      pointer.scroll(dy: 30.0)
+      pointer.scroll_end
+      grab.events.should eq([
+        {ABS, 0x2f_u16, 0}, {ABS, 0x36_u16, 440},
+        {ABS, 0x2f_u16, 1}, {ABS, 0x36_u16, 440}, {ABS, 1_u16, 440},
+        {ABS, 0x2f_u16, 0}, {ABS, 0x39_u16, -1}, {ABS, 0x2f_u16, 1}, {ABS, 0x39_u16, -1},
+        {KEY, 0x14a_u16, 0}, {KEY, 0x14d_u16, 0},
+      ])
       grab.close
     end
   end

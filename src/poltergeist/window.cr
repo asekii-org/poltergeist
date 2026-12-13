@@ -14,9 +14,11 @@ module Poltergeist
     getter width : Int32
     getter height : Int32
     getter? focused : Bool
+    getter? fullscreen : Bool
+    getter? urgent : Bool
 
     # :nodoc:
-    def initialize(@id, @app_id, @title, @pid, @x, @y, @width, @height, @focused)
+    def initialize(@id, @app_id, @title, @pid, @x, @y, @width, @height, @focused, @fullscreen = false, @urgent = false)
     end
   end
 end

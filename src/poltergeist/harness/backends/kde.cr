@@ -9,12 +9,17 @@ require "../screenshot"
 # it takes over the real keyboard and pointer. Pressing Escape on a real
 # keyboard stops the run.
 class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
+  # How long a new keyboard waits for a program that grabs every
+  # keyboard, such as an input sharing tool, to take it over.
+  private GRAB_WAIT = 3.seconds
+
   @bus : DBus
   @kwin : KWin
   @live : Poltergeist::Live
   @app_id = ""
   getter client : Rect = Rect.new(0, 0, 0, 0)
   @handle = ""
+  @unfocused = false
 
   def initialize
     @bus = DBus.session
@@ -26,13 +31,15 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     end
     super(Keymap.kde(group.to_i32))
     @live = begin
-      Poltergeist::Live.new
+      Poltergeist::Live.new(grab_wait: GRAB_WAIT)
     rescue ex : Poltergeist::Error
       @bus.close
       raise Error.new(ex.message)
     end
     @kwin.watch
     calibrate
+    # made now, so a program that grabs it does so before the first case
+    @live.keyboard
   end
 
   def grabs_input? : Bool
@@ -49,6 +56,7 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     size = @kwin.window(@app_id).try(&.client)
     remember(@kwin.place(@app_id, test.x, test.y))
     keep_size(size.width, size.height) if size
+    focus
   end
 
   # Dropping the decoration takes effect later and gives its room to the
@@ -69,10 +77,16 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
   end
 
   def focus : Nil
-    unless @kwin.window(@app_id).try(&.active)
+    @unfocused = false
+    # a helper window closing (such as the clipboard reader's) may hand
+    # the focus to another window right after: activate until it sticks
+    deadline = Time.instant + 1.second
+    until @kwin.window(@app_id).try(&.active)
+      if Time.instant >= deadline
+        raise Error.new("the window did not get the keyboard focus; #{@kwin.active_class.presence || "no window"} has it")
+      end
       @kwin.activate(@app_id)
       sleep 100.milliseconds
-      raise Error.new("the window did not get the keyboard focus") unless @kwin.window(@app_id).try(&.active)
     end
     # `#key` goes by the watch's reports, which may lag the activation
     deadline = Time.instant + 500.milliseconds
@@ -102,6 +116,34 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     @kwin.window(@app_id).try(&.caption)
   end
 
+  def window_state : String?
+    @kwin.window(@app_id).try(&.state)
+  end
+
+  # Activates the desktop, which `#shot` and presses leave active until
+  # `#focus`.
+  def unfocus : Nil
+    @kwin.activate_desktop
+    @unfocused = true
+    deadline = Time.instant + 1.second
+    while @kwin.active_class == @app_id
+      raise Error.new("KWin kept the focus on the window") if Time.instant >= deadline
+      sleep 10.milliseconds
+    end
+  end
+
+  def free_focus : Nil
+    @unfocused = true
+  end
+
+  def reserved : {Int32, Int32, Int32, Int32}
+    @kwin.reserved
+  end
+
+  def attention? : Bool
+    @kwin.window(@app_id).try(&.attention) || false
+  end
+
   # Takes the focus back before a press when another program's window has
   # it, so no key reaches that program; `#finish` releases what is held.
   def key(code : UInt16, down : Bool) : Nil
@@ -129,6 +171,14 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
 
   def scroll(dy : Int32, dx : Int32) : Nil
     poltergeist { @live.pointer.wheel(dy, dx) }
+  end
+
+  def touch_scroll(dy : Float64, dx : Float64) : Nil
+    poltergeist { @live.pointer.scroll(dy, dx) }
+  end
+
+  def touch_lift : Nil
+    poltergeist { @live.pointer.scroll_end }
   end
 
   def clipboard : String
@@ -178,6 +228,7 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
   # it did. Raises when a window of the program under test has the focus,
   # or none does.
   private def reclaim_focus : Bool
+    return false if @unfocused
     cls = @kwin.active_class
     return false if cls == @app_id
     active = @kwin.active_window

@@ -152,7 +152,7 @@ buffer pixels: `width`, `height`, `pixels` (RGBA, top row first),
 
 ### Live sessions
 
-`Poltergeist::Live.new(display, layout:, variant:, stop:, settle:, pace:)`
+`Poltergeist::Live.new(display, layout:, variant:, stop:, settle:, pace:, grab_wait:)`
 connects to the running desktop (`WAYLAND_DISPLAY` by default) and makes
 kernel input devices through `/dev/uinput`. Input reaches whatever has
 focus, exactly as from real hardware, on any compositor.
@@ -174,7 +174,8 @@ end
   another.
 - `pointer` covers the whole workspace: `move_to` takes workspace
   coordinates, `move_by` moves relatively, `wheel` turns the wheel;
-  `scroll` (touchpad) raises `Error`.
+  `scroll` and `scroll_end` use a touchpad of their own, two fingers
+  moving about a pixel a unit (libinput may accelerate it).
 - `touch`: `down(x, y, finger)`, `move`, `up`, `down?`, `tap`,
   `swipe(points)`, ten fingers.
 - `tablet`: `hover(x, y, tilt_x:, tilt_y:)`, `draw(x, y, pressure)`,
@@ -191,8 +192,13 @@ end
 - When another program grabs a device (EVIOCGRAB), such as an input
   sharing tool, its first report prints a note to stderr: the input goes
   where that program sends it, maybe to another machine.
-- A move or press right after a button release waits out libinput's
-  debounce window (40 ms), which holds the release back but not motion.
+- Such a tool grabs a new keyboard a moment after it appears, and keys
+  sent meanwhile may go astray. `grab_wait` (zero by default) makes a new
+  keyboard wait up to that long for the grab, ending early once it
+  happens. Mode `kde` waits 3 s, once per run.
+- A move, the wheel or a press right after a button release waits out
+  libinput's debounce window (40 ms), which holds the release back but
+  not motion or the wheel.
 - `close` releases keys, buttons, fingers and the pen and removes the
   devices.
 
@@ -278,8 +284,9 @@ in the file's order. `-b` app executable (default `Subject#binary`), `-c`
 cases file (default `cases.yml`), `-o` output directory (default `out`),
 `-u` write goldens, `-x` stop at the first failure, `-v` verbose. Exit
 status: 0 all passed, 1 a case failed, 2 usage or cases-file error. Each
-case writes `out/<case>/`: the app's log, the shots and
-`<shot>.diff.png` on mismatch. `setup` lets the executable take window
+case writes `out/<case>/`: the app's log, `fifo.log` with every line the
+FIFO got, the shots and `<shot>.diff.png` on mismatch. A failed `expect`
+names the last line it passed over. `setup` lets the executable take window
 screenshots in `kde` mode; run it once per executable path.
 
 The app gets `POLTERGEIST_FIFO`, a FIFO its commands signal the harness
@@ -314,28 +321,40 @@ area. Goldens live next to the cases file: a mode's own in
 | `font: NAME`      | font; a path with `/` is relative to the cases file | `Terminal#default_font` |
 | `run: COMMAND`    | shell command (`sh -c`)                             | `exec sleep infinity`   |
 
-| Step                                                    | Meaning                                                                      |
-|---------------------------------------------------------|------------------------------------------------------------------------------|
-| `expect TEXT`                                           | waits for the line TEXT on the FIFO                                          |
-| `type TEXT`                                             | types TEXT                                                                   |
-| `key COMBO...`                                          | presses combinations: `ctrl+shift+c`, `Return`                               |
-| `press KEY` / `release KEY`                             | holds or releases a key                                                      |
-| `move X Y`                                              | moves the pointer                                                            |
-| `click [BUTTON] [COUNT] [on TEXT]`                      | clicks (`left`, `middle`, `right`; default `left 1`), on what TEXT describes |
-| `point TEXT`                                            | moves the pointer to what TEXT describes                                     |
-| `down [BUTTON]` / `up [BUTTON]`                         | presses or releases a button                                                 |
-| `drag X1 Y1 X2 Y2 [BUTTON]`                             | drags from the first point to the second                                     |
-| `scroll DY [DX]`                                        | wheel clicks; positive is down or right                                      |
-| `sleep MS`                                              | waits                                                                        |
-| `settle`                                                | waits until the window stops changing                                        |
-| `shoot NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...` | screenshots and compares with the golden                                     |
-| `clipboard TEXT`                                        | the clipboard equals TEXT within 3 s                                         |
-| `copy TEXT`                                             | puts TEXT on the clipboard                                                   |
-| `resize WIDTH HEIGHT`                                   | resizes the client area                                                      |
-| `title TEXT`                                            | the window title equals TEXT within 3 s                                      |
-| `close`                                                 | closes the window; the app must exit                                         |
-| `exit [CODE]`                                           | the app exits, optionally with status CODE                                   |
-| `see TEXT`                                              | the window looks as the statement TEXT says                                  |
+| Step                                                    | Meaning                                                                                                                                                                                         |
+|---------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `expect TEXT`                                           | waits for the line TEXT on the FIFO                                                                                                                                                             |
+| `type TEXT`                                             | types TEXT                                                                                                                                                                                      |
+| `key COMBO...`                                          | presses combinations: `ctrl+shift+c`, `Return`                                                                                                                                                  |
+| `press KEY` / `release KEY`                             | holds or releases a key                                                                                                                                                                         |
+| `move X Y`                                              | moves the pointer                                                                                                                                                                               |
+| `click [BUTTON] [COUNT] [on TEXT]`                      | clicks (`left`, `middle`, `right`; default `left 1`), on what TEXT describes                                                                                                                    |
+| `point TEXT`                                            | moves the pointer to what TEXT describes                                                                                                                                                        |
+| `down [BUTTON]` / `up [BUTTON]`                         | presses or releases a button                                                                                                                                                                    |
+| `drag X1 Y1 X2 Y2 [BUTTON]`                             | drags from the first point to the second                                                                                                                                                        |
+| `scroll DY [DX]`                                        | wheel clicks; positive is down or right                                                                                                                                                         |
+| `swipe DY [DX]`                                         | two fingers flick DY pixels down and DX right on a touchpad, then lift                                                                                                                          |
+| `preedit TEXT`                                          | an input method shows TEXT as preedit text (sway only)                                                                                                                                          |
+| `commit TEXT`                                           | an input method commits TEXT (sway only)                                                                                                                                                        |
+| `sleep MS`                                              | waits                                                                                                                                                                                           |
+| `settle`                                                | waits until the window stops changing                                                                                                                                                           |
+| `blinks [MS]`                                           | the window changes and comes back to a look it had within MS (2000)                                                                                                                             |
+| `steady [MS]`                                           | the window does not change for MS (1500)                                                                                                                                                        |
+| `changes [MS]`                                          | the window changes within MS (1000), as while something still moves                                                                                                                             |
+| `shoot NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...` | screenshots and compares with the golden                                                                                                                                                        |
+| `clipboard TEXT`                                        | the clipboard equals TEXT within 3 s                                                                                                                                                            |
+| `copy TEXT`                                             | puts TEXT on the clipboard                                                                                                                                                                      |
+| `resize WIDTH HEIGHT`                                   | resizes the client area                                                                                                                                                                         |
+| `title TEXT`                                            | the window title equals TEXT within 3 s                                                                                                                                                         |
+| `window normal\|maximized\|fullscreen\|minimized`       | the window is in that state within 3 s; sway's floating windows are only normal or fullscreen                                                                                                   |
+| `unfocus`                                               | no window of the app has the keyboard focus until the next step that types or presses a key: KDE activates the desktop; sway shows an empty workspace, so shots there see nothing of the window |
+| `free-focus`                                            | typing steps no longer give the window the keyboard focus first: keys go where the desktop sends them, such as to a dock of the app, until `focus`                                              |
+| `focus`                                                 | gives the window the keyboard focus, and typing steps give it again                                                                                                                             |
+| `reserved EDGE`                                         | docks keep more of EDGE (`top`, `right`, `bottom`, `left`) off other windows than when the case started; `none`: no more than then                                                              |
+| `attention`                                             | the window asks for attention (urgent) within 3 s                                                                                                                                               |
+| `close`                                                 | closes the window; the app must exit                                                                                                                                                            |
+| `exit [CODE]`                                           | the app exits, optionally with status CODE                                                                                                                                                      |
+| `see TEXT`                                              | the window looks as the statement TEXT says                                                                                                                                                     |
 
 Text arguments decode `\n`, `\r`, `\t`, `\e`, `\s`, `\\`, `\xHH` and
 `\u{H...}`.

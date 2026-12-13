@@ -21,10 +21,15 @@ module Poltergeist
     ABS_MT_POSITION_Y  = 0x36_u16
     ABS_MT_TRACKING_ID = 0x39_u16
 
-    BTN_TOOL_PEN = 0x140_u16
-    BTN_TOUCH    = 0x14a_u16
+    BTN_LEFT           = 0x110_u16
+    BTN_TOOL_PEN       = 0x140_u16
+    BTN_TOOL_FINGER    = 0x145_u16
+    BTN_TOUCH          = 0x14a_u16
+    BTN_TOOL_DOUBLETAP = 0x14d_u16
 
-    INPUT_PROP_DIRECT = 0x01_u16
+    INPUT_PROP_POINTER   = 0x00_u16
+    INPUT_PROP_DIRECT    = 0x01_u16
+    INPUT_PROP_BUTTONPAD = 0x02_u16
 
     # Absolute axes span 0 to this, scaled over the target area.
     ABS_MAX = 65535
@@ -87,11 +92,15 @@ module Poltergeist
     # Keys are typed with the compositor's keymap unless *layout* (and
     # *variant*) name another. *stop* is the key that stops the session, nil
     # for none. New devices wait *settle* for the compositor to open them;
-    # each input waits *pace* so the compositor reads devices in order.
+    # each input waits *pace* so the compositor reads devices in order. A
+    # new keyboard also waits up to *grab_wait* for a program that grabs
+    # every keyboard, such as an input sharing tool, so no key goes astray
+    # while that program takes it over.
     # Raises `Error` without a compositor or /dev/uinput access.
     def initialize(@display : String = ENV["WAYLAND_DISPLAY"]? || "wayland-0", *, layout : String? = nil,
                    variant : String = "", stop : Key? = Key::Escape,
-                   @settle : Time::Span = 500.milliseconds, pace : Time::Span = 4.milliseconds)
+                   @settle : Time::Span = 500.milliseconds, pace : Time::Span = 4.milliseconds,
+                   @grab_wait : Time::Span = Time::Span.zero)
       unless File::Info.writable?("/dev/uinput")
         raise Error.new("cannot write /dev/uinput; the user needs to be in its group, usually input")
       end
@@ -190,7 +199,7 @@ module Poltergeist
 
     # Returns the keyboard, made on first use.
     def keyboard : Keyboard
-      @keyboard ||= LiveKeyboard.new(@guard, @keymap, @settle)
+      @keyboard ||= LiveKeyboard.new(@guard, @keymap, @settle, @grab_wait)
     end
 
     # Returns the mouse, made on first use; it points over the whole
@@ -265,10 +274,11 @@ module Poltergeist
   private class LiveKeyboard < Keyboard
     @device : Uinput
 
-    def initialize(@guard : Guard, keymap : Keymap, settle : Time::Span)
+    def initialize(@guard : Guard, keymap : Keymap, settle : Time::Span, grab_wait : Time::Span)
       super(keymap)
       @device = @guard.device(settle, "#{StopWatch::PREFIX} keyboard #{Process.pid}",
         keys: Key.values.map(&.value))
+      @guard.await_grab(@device, grab_wait) if grab_wait > Time::Span.zero
     end
 
     protected def send_key(key : Key, pressed : Bool) : Nil
@@ -281,6 +291,7 @@ module Poltergeist
   private class LivePointer < Pointer
     @device : Uinput
     @relative : Uinput?
+    @touchpad : Uinput?
     @remainder = {0.0, 0.0}
     @released : Time::Instant?
 
@@ -320,9 +331,9 @@ module Poltergeist
     end
 
     # Waits out libinput's debounce window after a release. libinput holds
-    # the release back for that window but passes motion at once, so a move
-    # right after a click would reach the program before the release: the
-    # click would land where the pointer went.
+    # the release back for that window but passes motion and the wheel at
+    # once, so a move right after a click would reach the program before
+    # the release: the click would land where the pointer went.
     private def after_release : Nil
       released = @released || return
       wait = RELEASE_GAP - released.elapsed
@@ -331,6 +342,7 @@ module Poltergeist
     end
 
     protected def send_wheel(dx : Int32, dy : Int32) : Nil
+      after_release
       events = [] of {UInt16, UInt16, Int32}
       unless dy == 0
         events << {LibSys::EV_REL, Codes::REL_WHEEL, -dy} << {LibSys::EV_REL, Codes::REL_WHEEL_HI_RES, -dy * 120}
@@ -341,11 +353,64 @@ module Poltergeist
       @guard.emit(@device, events) unless events.empty?
     end
 
+    # A touchpad 100 mm square, 40 units a millimetre. libinput scrolls
+    # about a logical pixel per unit two fingers move.
+    private PAD_SIZE       = 4000
+    private PAD_RESOLUTION =   40
+
+    # Where the fingers rest on the touchpad, or nil while they are up.
+    @pad_fingers : {Float64, Float64}?
+
     protected def send_scroll(dx : Float64, dy : Float64) : Nil
-      raise Error.new("touchpad scrolling needs a Nested session; use wheel")
+      after_release
+      pad = touchpad
+      events = [] of {UInt16, UInt16, Int32}
+      x, y = @pad_fingers || begin
+        start = {PAD_SIZE / 2 - dx.sign * PAD_SIZE * 0.4, PAD_SIZE / 2 - dy.sign * PAD_SIZE * 0.4}
+        2.times do |finger|
+          events << {LibSys::EV_ABS, Codes::ABS_MT_SLOT, finger} << {LibSys::EV_ABS, Codes::ABS_MT_TRACKING_ID, finger + 1}
+          events << {LibSys::EV_ABS, Codes::ABS_MT_POSITION_X, (start[0] + finger * 400).round.to_i32}
+          events << {LibSys::EV_ABS, Codes::ABS_MT_POSITION_Y, start[1].round.to_i32}
+        end
+        events << {LibSys::EV_KEY, Codes::BTN_TOUCH, 1} << {LibSys::EV_KEY, Codes::BTN_TOOL_DOUBLETAP, 1}
+        events << {LibSys::EV_ABS, Codes::ABS_X, start[0].round.to_i32} << {LibSys::EV_ABS, Codes::ABS_Y, start[1].round.to_i32}
+        @guard.emit(pad, events)
+        events.clear
+        start
+      end
+      # the fingers move along the scroll, as with natural scrolling off
+      x = (x + dx).clamp(0.0, PAD_SIZE - 400.0)
+      y = (y + dy).clamp(0.0, PAD_SIZE.to_f)
+      @pad_fingers = {x, y}
+      2.times do |finger|
+        events << {LibSys::EV_ABS, Codes::ABS_MT_SLOT, finger}
+        events << {LibSys::EV_ABS, Codes::ABS_MT_POSITION_X, (x + finger * 400).round.to_i32}
+        events << {LibSys::EV_ABS, Codes::ABS_MT_POSITION_Y, y.round.to_i32}
+      end
+      events << {LibSys::EV_ABS, Codes::ABS_X, x.round.to_i32} << {LibSys::EV_ABS, Codes::ABS_Y, y.round.to_i32}
+      @guard.emit(pad, events)
     end
 
     protected def send_scroll_stop(horizontal : Bool, vertical : Bool) : Nil
+      return unless @pad_fingers
+      @pad_fingers = nil
+      events = [] of {UInt16, UInt16, Int32}
+      2.times do |finger|
+        events << {LibSys::EV_ABS, Codes::ABS_MT_SLOT, finger} << {LibSys::EV_ABS, Codes::ABS_MT_TRACKING_ID, -1}
+      end
+      events << {LibSys::EV_KEY, Codes::BTN_TOUCH, 0} << {LibSys::EV_KEY, Codes::BTN_TOOL_DOUBLETAP, 0}
+      @guard.emit(touchpad, events)
+    end
+
+    # Returns the touchpad, made on first use.
+    private def touchpad : Uinput
+      @touchpad ||= @guard.device(@settle, "#{StopWatch::PREFIX} touchpad #{Process.pid}",
+        keys: [Codes::BTN_LEFT, Codes::BTN_TOUCH, Codes::BTN_TOOL_FINGER, Codes::BTN_TOOL_DOUBLETAP],
+        props: [Codes::INPUT_PROP_POINTER, Codes::INPUT_PROP_BUTTONPAD],
+        abs: [{Codes::ABS_X, 0, PAD_SIZE, PAD_RESOLUTION}, {Codes::ABS_Y, 0, PAD_SIZE, PAD_RESOLUTION},
+              {Codes::ABS_MT_SLOT, 0, 1, 0}, {Codes::ABS_MT_TRACKING_ID, 0, 65535, 0},
+              {Codes::ABS_MT_POSITION_X, 0, PAD_SIZE, PAD_RESOLUTION},
+              {Codes::ABS_MT_POSITION_Y, 0, PAD_SIZE, PAD_RESOLUTION}])
     end
   end
 

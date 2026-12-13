@@ -81,6 +81,23 @@ class Poltergeist::Harness::Input
     sleep @delay
   end
 
+  # Scrolls *dy* pixels down and *dx* right with two fingers on a
+  # touchpad, quickly, then lifts them, so programs see a flick.
+  def swipe(dy : Int32, dx : Int32 = 0) : Nil
+    steps = Math.max((Math.max(dy.abs, dx.abs) / SWIPE_STEP).ceil.to_i, 1)
+    steps.times do
+      @backend.touch_scroll(dy / steps, dx / steps)
+      sleep SWIPE_GAP
+    end
+    @backend.touch_lift
+    sleep @delay
+  end
+
+  # Pixels and time between the reports of a swipe: about 2.5 pixels a
+  # millisecond.
+  private SWIPE_STEP = 20
+  private SWIPE_GAP  = 8.milliseconds
+
   # Types *text* with the layout's keys; raises for characters it lacks.
   def type(text : String) : Nil
     strokes = text.chars.map do |char|

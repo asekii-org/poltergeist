@@ -15,7 +15,7 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
     "floating_maximum_size -1 x -1",
     "default_floating_border none",
     %(for_window [app_id="^poltergeist-"] floating enable),
-    "focus_on_window_activation focus",
+    "focus_on_window_activation urgent",
   ]
 
   @nested : Poltergeist::Nested
@@ -93,6 +93,26 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
     window.try(&.title)
   end
 
+  # Shows an empty workspace: sway has no window without the focus but a
+  # hidden one, so shots see none of the window until `#focus`, which
+  # shows its workspace again.
+  def unfocus : Nil
+    run("workspace away")
+  end
+
+  def reserved : {Int32, Int32, Int32, Int32}
+    poltergeist { @nested.reserved }
+  end
+
+  def attention? : Bool
+    window.try(&.urgent?) || false
+  end
+
+  # sway neither maximizes nor minimizes floating windows.
+  def window_state : String?
+    window.try { |w| w.fullscreen? ? "fullscreen" : "normal" }
+  end
+
   def key(code : UInt16, down : Bool) : Nil
     key = Poltergeist::Key.new(code)
     poltergeist { down ? @nested.keyboard.press(key) : @nested.keyboard.release(key) }
@@ -109,6 +129,22 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
 
   def scroll(dy : Int32, dx : Int32) : Nil
     poltergeist { @nested.pointer.wheel(dy, dx) }
+  end
+
+  def touch_scroll(dy : Float64, dx : Float64) : Nil
+    poltergeist { @nested.pointer.scroll(dy, dx) }
+  end
+
+  def touch_lift : Nil
+    poltergeist { @nested.pointer.scroll_end }
+  end
+
+  def preedit(text : String) : Nil
+    poltergeist { @nested.input_method.preedit(text) }
+  end
+
+  def commit(text : String) : Nil
+    poltergeist { @nested.input_method.commit(text) }
   end
 
   def clipboard : String

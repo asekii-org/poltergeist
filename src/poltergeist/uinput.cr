@@ -157,6 +157,18 @@ module Poltergeist
       sleep @pace
     end
 
+    # Waits up to *time* for another program to grab *device*, returning
+    # early once one did; a program that grabs every keyboard, such as an
+    # input sharing tool, does so a moment after the device appears, and
+    # keys sent meanwhile may go astray.
+    def await_grab(device : Uinput, time : Time::Span) : Nil
+      deadline = Time.instant + time
+      while Time.instant < deadline
+        return if @lock.synchronize { @stopped || device.grabbed? }
+        sleep 100.milliseconds
+      end
+    end
+
     private def note_grab(device : Uinput) : Nil
       return if @checked.any?(&.same?(device))
       @checked << device

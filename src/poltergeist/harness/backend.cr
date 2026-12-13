@@ -63,11 +63,43 @@ abstract class Poltergeist::Harness::Backend
   # Asks the window to close.
   abstract def close_window : Nil
   abstract def title : String?
+  # Returns the window's state: `normal`, `maximized`, `fullscreen` or
+  # `minimized`; nil without a window.
+  abstract def window_state : String?
+  # Gives the keyboard focus to no window of the app until the next step
+  # that types or `#focus`.
+  abstract def unfocus : Nil
+
+  # Leaves the keyboard focus where the desktop puts it, such as on a
+  # dock of the app, until `#focus`.
+  def free_focus : Nil
+  end
+
+  # Returns whether the window asks for attention (urgent).
+  abstract def attention? : Bool
+  # Returns the room docks and panels keep windows off on the window's
+  # screen: `{top, right, bottom, left}` logical pixels.
+  abstract def reserved : {Int32, Int32, Int32, Int32}
   abstract def key(code : UInt16, down : Bool) : Nil
   abstract def move(x : Int32, y : Int32) : Nil
   abstract def button(code : UInt16, down : Bool) : Nil
   # Scrolls *dy* wheel clicks down and *dx* right.
   abstract def scroll(dy : Int32, dx : Int32) : Nil
+  # Moves two fingers on a touchpad *dy* pixels down and *dx* right,
+  # putting them down first.
+  abstract def touch_scroll(dy : Float64, dx : Float64) : Nil
+  # Lifts the fingers of `#touch_scroll`.
+  abstract def touch_lift : Nil
+
+  # Shows *text* as an input method's preedit text in the focused field.
+  def preedit(text : String) : Nil
+    raise Error.new("preedit needs mode sway; this mode has no input method of the harness")
+  end
+
+  # Commits *text* as an input method does.
+  def commit(text : String) : Nil
+    raise Error.new("commit needs mode sway; this mode has no input method of the harness")
+  end
 
   # Returns the clipboard's text, empty when it holds none.
   abstract def clipboard : String

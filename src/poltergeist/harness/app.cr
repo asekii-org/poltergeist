@@ -11,6 +11,10 @@ class Poltergeist::Harness::App
 
   @lines = Channel(String).new(256)
   @fifo_io : IO::FileDescriptor
+  @fifo_log : File
+
+  # Returns the last line `#expect` read and passed over, nil when none.
+  getter skipped : String? = nil
   @status : Process::Status? = nil
   @exited = Channel(Nil).new(1)
 
@@ -26,6 +30,7 @@ class Poltergeist::Harness::App
     fd = LibC.open(@fifo, LibC::O_RDWR | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
     raise Error.new("open #{@fifo}: #{Errno.value.message}") if fd < 0
     @fifo_io = IO::FileDescriptor.new(fd)
+    @fifo_log = File.open(File.join(dir, "fifo.log"), "w")
     spawn read_lines
     env = env.merge({"POLTERGEIST_FIFO" => @fifo, "POLTERGEIST_DIR" => dir} of String => String?)
     binary = program
@@ -46,6 +51,8 @@ class Poltergeist::Harness::App
 
   private def read_lines : Nil
     while line = @fifo_io.gets
+      @fifo_log.puts(line)
+      @fifo_log.flush
       @lines.send(line)
     end
   rescue IO::Error
@@ -69,6 +76,7 @@ class Poltergeist::Harness::App
       select
       when line = @lines.receive
         return true if line == text
+        @skipped = line
       when timeout(left)
         return false
       end
@@ -97,6 +105,7 @@ class Poltergeist::Harness::App
       end
     end
     @fifo_io.close rescue nil
+    @fifo_log.close rescue nil
     File.delete?(@fifo)
   end
 end

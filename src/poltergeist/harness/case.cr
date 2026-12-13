@@ -36,13 +36,25 @@ class Poltergeist::Harness::Case
     record Button, line : Int32, button : String, down : Bool
     record Drag, line : Int32, x1 : Int32, y1 : Int32, x2 : Int32, y2 : Int32, button : String
     record Scroll, line : Int32, dy : Int32, dx : Int32
+    record Swipe, line : Int32, dy : Int32, dx : Int32
+    record Preedit, line : Int32, text : String
+    record Commit, line : Int32, text : String
     record Sleep, line : Int32, time : Time::Span
     record Settle, line : Int32
+    record Blinks, line : Int32, time : Time::Span
+    record Steady, line : Int32, time : Time::Span
+    record Changes, line : Int32, time : Time::Span
     record Shoot, line : Int32, name : String, tolerance : Int32, pixels : Int32, masks : Array(Rect)
     record Clipboard, line : Int32, text : String
     record Copy, line : Int32, text : String
     record Resize, line : Int32, width : Int32, height : Int32
     record Title, line : Int32, text : String
+    record WindowState, line : Int32, state : String
+    record Unfocus, line : Int32
+    record FreeFocus, line : Int32
+    record Focus, line : Int32
+    record Attention, line : Int32
+    record Reserved, line : Int32, edge : String
     record Close, line : Int32
     record Exit, line : Int32, code : Int32?
     record See, line : Int32, text : String
@@ -51,8 +63,8 @@ class Poltergeist::Harness::Case
 
   # :nodoc:
   alias Step = Steps::Expect | Steps::Type | Steps::Key | Steps::Hold | Steps::Move | Steps::Click |
-               Steps::Button | Steps::Drag | Steps::Scroll | Steps::Sleep | Steps::Settle | Steps::Shoot |
-               Steps::Clipboard | Steps::Copy | Steps::Resize | Steps::Title | Steps::Close | Steps::Exit |
+               Steps::Button | Steps::Drag | Steps::Scroll | Steps::Swipe | Steps::Preedit | Steps::Commit | Steps::Sleep | Steps::Settle | Steps::Blinks | Steps::Steady | Steps::Changes | Steps::Shoot |
+               Steps::Clipboard | Steps::Copy | Steps::Resize | Steps::Title | Steps::WindowState | Steps::Unfocus | Steps::FreeFocus | Steps::Focus | Steps::Attention | Steps::Reserved | Steps::Close | Steps::Exit |
                Steps::See | Steps::Point
 
   # :nodoc:
@@ -279,29 +291,49 @@ class Poltergeist::Harness::Case
   end
 
   private STEPS = {
-    "expect"    => Syntax.new(1.., "TEXT") { |words| Steps::Expect.new(words.line, words.text) },
-    "type"      => Syntax.new(1.., "TEXT") { |words| Steps::Type.new(words.line, words.text) },
-    "key"       => Syntax.new(1.., "COMBO...") { |words| Steps::Key.new(words.line, words.args) },
-    "press"     => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], true) },
-    "release"   => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], false) },
-    "move"      => Syntax.new(2..2, "X Y") { |words| Steps::Move.new(words.line, words.int(0), words.int(1)) },
-    "click"     => Syntax.new(0.., "[BUTTON] [COUNT] [on TEXT]") { |words| click(words) },
-    "down"      => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), true) },
-    "up"        => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), false) },
-    "drag"      => Syntax.new(4..5, "X1 Y1 X2 Y2 [BUTTON]") { |words| drag(words) },
-    "scroll"    => Syntax.new(1..2, "DY [DX]") { |words| Steps::Scroll.new(words.line, words.int(0), words.int?(1) || 0) },
-    "sleep"     => Syntax.new(1..1, "MS") { |words| Steps::Sleep.new(words.line, words.int(0).milliseconds) },
-    "settle"    => Syntax.new { |words| Steps::Settle.new(words.line) },
-    "see"       => Syntax.new(1.., "TEXT") { |words| Steps::See.new(words.line, words.text) },
-    "point"     => Syntax.new(1.., "TEXT") { |words| Steps::Point.new(words.line, words.text) },
-    "shoot"     => Syntax.new(1.., "NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...") { |words| shoot(words) },
-    "clipboard" => Syntax.new { |words| Steps::Clipboard.new(words.line, words.text) },
-    "copy"      => Syntax.new { |words| Steps::Copy.new(words.line, words.text) },
-    "resize"    => Syntax.new(2..2, "WIDTH HEIGHT") { |words| Steps::Resize.new(words.line, words.positive(0), words.positive(1)) },
-    "title"     => Syntax.new { |words| Steps::Title.new(words.line, words.text) },
-    "close"     => Syntax.new { |words| Steps::Close.new(words.line) },
-    "exit"      => Syntax.new(0..1, "[CODE]") { |words| Steps::Exit.new(words.line, words.int?(0)) },
+    "expect"     => Syntax.new(1.., "TEXT") { |words| Steps::Expect.new(words.line, words.text) },
+    "type"       => Syntax.new(1.., "TEXT") { |words| Steps::Type.new(words.line, words.text) },
+    "key"        => Syntax.new(1.., "COMBO...") { |words| Steps::Key.new(words.line, words.args) },
+    "press"      => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], true) },
+    "release"    => Syntax.new(1..1, "KEY") { |words| Steps::Hold.new(words.line, words.args[0], false) },
+    "move"       => Syntax.new(2..2, "X Y") { |words| Steps::Move.new(words.line, words.int(0), words.int(1)) },
+    "click"      => Syntax.new(0.., "[BUTTON] [COUNT] [on TEXT]") { |words| click(words) },
+    "down"       => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), true) },
+    "up"         => Syntax.new(0..1, "[BUTTON]") { |words| Steps::Button.new(words.line, words.button(0), false) },
+    "drag"       => Syntax.new(4..5, "X1 Y1 X2 Y2 [BUTTON]") { |words| drag(words) },
+    "scroll"     => Syntax.new(1..2, "DY [DX]") { |words| Steps::Scroll.new(words.line, words.int(0), words.int?(1) || 0) },
+    "swipe"      => Syntax.new(1..2, "DY [DX]") { |words| Steps::Swipe.new(words.line, words.int(0), words.int?(1) || 0) },
+    "preedit"    => Syntax.new { |words| Steps::Preedit.new(words.line, words.text) },
+    "commit"     => Syntax.new { |words| Steps::Commit.new(words.line, words.text) },
+    "sleep"      => Syntax.new(1..1, "MS") { |words| Steps::Sleep.new(words.line, words.int(0).milliseconds) },
+    "settle"     => Syntax.new { |words| Steps::Settle.new(words.line) },
+    "blinks"     => Syntax.new(0..1, "[MS]") { |words| Steps::Blinks.new(words.line, (words.int?(0) || 2000).milliseconds) },
+    "steady"     => Syntax.new(0..1, "[MS]") { |words| Steps::Steady.new(words.line, (words.int?(0) || 1500).milliseconds) },
+    "changes"    => Syntax.new(0..1, "[MS]") { |words| Steps::Changes.new(words.line, (words.int?(0) || 1000).milliseconds) },
+    "see"        => Syntax.new(1.., "TEXT") { |words| Steps::See.new(words.line, words.text) },
+    "point"      => Syntax.new(1.., "TEXT") { |words| Steps::Point.new(words.line, words.text) },
+    "shoot"      => Syntax.new(1.., "NAME [tolerance=N] [pixels=N] [mask=X,Y,W,H]...") { |words| shoot(words) },
+    "clipboard"  => Syntax.new { |words| Steps::Clipboard.new(words.line, words.text) },
+    "copy"       => Syntax.new { |words| Steps::Copy.new(words.line, words.text) },
+    "resize"     => Syntax.new(2..2, "WIDTH HEIGHT") { |words| Steps::Resize.new(words.line, words.positive(0), words.positive(1)) },
+    "title"      => Syntax.new { |words| Steps::Title.new(words.line, words.text) },
+    "window"     => Syntax.new(1..1, "normal|maximized|fullscreen|minimized") { |words| window_state(words) },
+    "unfocus"    => Syntax.new { |words| Steps::Unfocus.new(words.line) },
+    "free-focus" => Syntax.new { |words| Steps::FreeFocus.new(words.line) },
+    "focus"      => Syntax.new { |words| Steps::Focus.new(words.line) },
+    "attention"  => Syntax.new { |words| Steps::Attention.new(words.line) },
+    "reserved"   => Syntax.new(1..1, "top|right|bottom|left|none") { |words| reserved(words) },
+    "close"      => Syntax.new { |words| Steps::Close.new(words.line) },
+    "exit"       => Syntax.new(0..1, "[CODE]") { |words| Steps::Exit.new(words.line, words.int?(0)) },
   }
+
+  private EDGES = %w(top right bottom left none)
+
+  private def self.reserved(words : Words) : Step
+    edge = words.args[0]
+    raise words.usage_error unless EDGES.includes?(edge)
+    Steps::Reserved.new(words.line, edge)
+  end
 
   private def step(text : String, line : Int32) : Step
     command, _, rest = text.strip.partition(/\s+/)
@@ -318,6 +350,14 @@ class Poltergeist::Harness::Case
     count = (button ? args[1]? : args[0]?).try { |text| positive(text) } || 1
     target = on.try { |index| unescape(words.rest.split(/\s+/, index + 2).last) }
     Steps::Click.new(words.line, button || "left", count, target)
+  end
+
+  private WINDOW_STATES = {"normal", "maximized", "fullscreen", "minimized"}
+
+  private def self.window_state(words : Words) : Step
+    state = words.args[0]
+    raise words.usage_error unless WINDOW_STATES.includes?(state)
+    Steps::WindowState.new(words.line, state)
   end
 
   private def self.drag(words : Words) : Step
