@@ -107,6 +107,8 @@ module Poltergeist
     UI_SET_ABSBIT  = 0x40045567_u64
     UI_SET_PROPBIT = 0x4004556e_u64
     EVIOCGRAB      = 0x40044590_u64
+    # UI_GET_SYSNAME(64): _IOC(_IOC_READ, 'U', 44, 64)
+    UI_GET_SYSNAME = 0x8040552c_u64
 
     fun ioctl(fd : Int32, request : LibC::ULong, ...) : Int32
     fun memfd_create(name : UInt8*, flags : UInt32) : Int32

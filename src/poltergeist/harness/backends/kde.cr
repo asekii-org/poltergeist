@@ -46,7 +46,26 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
   def open(app : App, test : Case, timeout : Time::Span) : Nil
     @app_id = app.app_id
     @kwin.wait_window(@app_id, timeout)
+    size = @kwin.window(@app_id).try(&.client)
     remember(@kwin.place(@app_id, test.x, test.y))
+    keep_size(size.width, size.height) if size
+  end
+
+  # Dropping the decoration takes effect later and gives its room to the
+  # client: resizes the client back until KWin reports *width* by *height*.
+  private def keep_size(width : Int32, height : Int32) : Nil
+    deadline = Time.instant + 2.seconds
+    loop do
+      sleep 50.milliseconds
+      w = @kwin.window(@app_id) || break
+      client = w.client
+      if client.width == width && client.height == height && w.frame.height == height
+        remember(w)
+        break
+      end
+      raise Error.new("KWin did not keep the window at #{width}x#{height}") if Time.instant >= deadline
+      remember(@kwin.resize(@app_id, width, height))
+    end
   end
 
   def focus : Nil
@@ -63,7 +82,10 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     end
   end
 
+  # Takes the focus back first when another program's window has it: an
+  # unfocused window draws its cursor hollow.
   def shot : Image
+    sleep 200.milliseconds if reclaim_focus
     popups = @kwin.popups(@handle).map { |popup| {popup.id, popup.buffer} }
     Screenshot.window(@bus, @handle, @client, popups)
   end
@@ -80,15 +102,12 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     @kwin.window(@app_id).try(&.caption)
   end
 
-  # Raises before a press when another program's window has the focus,
-  # so no key reaches it; `#finish` releases what is held.
+  # Takes the focus back before a press when another program's window has
+  # it, so no key reaches that program; `#finish` releases what is held.
   def key(code : UInt16, down : Bool) : Nil
     key = Poltergeist::Key.new(code)
     if down
-      active = @kwin.active_class
-      unless active == @app_id
-        raise Error.new("the window lost the keyboard focus to #{active.empty? ? "no window" : active}")
-      end
+      reclaim_focus
       poltergeist { @live.keyboard.press(key) }
     else
       poltergeist { @live.keyboard.release(key) } unless stopped?
@@ -151,6 +170,24 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     raise ex
   rescue ex : Poltergeist::Error
     raise Error.new(ex.message)
+  end
+
+  # Activates the window again when a window of another program took the
+  # focus, such as the one `wl-paste` opens for a moment on each clipboard
+  # change where KWin denies it the data-control protocol; returns whether
+  # it did. Raises when a window of the program under test has the focus,
+  # or none does.
+  private def reclaim_focus : Bool
+    cls = @kwin.active_class
+    return false if cls == @app_id
+    active = @kwin.active_window
+    own = @kwin.window(@app_id)
+    if active.nil? || own.nil? || active.pid == own.pid
+      raise Error.new("the window lost the keyboard focus to #{cls.presence || "no window"}")
+    end
+    STDERR.puts "note: took the focus back from #{cls.presence || "a window"} (pid #{active.pid})"
+    focus
+    true
   end
 
   # Aims at the middle of the pixel.

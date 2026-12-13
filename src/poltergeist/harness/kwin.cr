@@ -192,13 +192,17 @@ class Poltergeist::Harness::KWin
     end
   end
 
-  # Activates the window, keeps it above others and moves its client area
-  # to *x*, *y*.
+  # Activates the window, drops its server-side decoration, keeps it above
+  # others and moves its client area to *x*, *y*.
+  #
+  # Without a decoration KWin draws the client area whole: Breeze rounds
+  # the bottom corners of decorated windows, which shots would show.
   def place(cls : String, x : Int32, y : Int32) : Window
     parse_window(eval(<<-JS))
       var w = find(#{cls.to_json});
       if (!w) throw "no window " + #{cls.to_json};
       w.minimized = false;
+      w.noBorder = true;
       w.keepAbove = true;
       var f = w.frameGeometry, c = w.clientGeometry;
       w.frameGeometry = {x: #{x} - (c.x - f.x), y: #{y} - (c.y - f.y), width: f.width, height: f.height};
@@ -230,6 +234,12 @@ class Poltergeist::Harness::KWin
   # Asks the window to close.
   def close(cls : String) : Nil
     eval("var w = find(#{cls.to_json}); if (w) w.closeWindow();")
+  end
+
+  # Returns the active window, nil for none.
+  def active_window : Window?
+    v = eval("var w = workspace.activeWindow; return w ? info(w) : null;")
+    v.raw.nil? ? nil : parse_window(v)
   end
 
   # Returns the pointer position in global logical coordinates.

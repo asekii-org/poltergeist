@@ -1,5 +1,5 @@
 name: poltergeist
-version: 0.1.9
+version: 0.2.0
 
 description: |
   Drives keyboards and pointers for testing Wayland programs: a headless

@@ -16,6 +16,7 @@ module Poltergeist
     getter name : String
     @fd : Int32
     @destroyed = false
+    @event_path : String?
 
     # Creates a device named *name* that reports *keys*, relative axes
     # *rels*, absolute axes *abs* as `{code, minimum, maximum, resolution}`
@@ -73,6 +74,38 @@ module Poltergeist
       end
     end
 
+    # Returns whether another program holds the device grabbed (EVIOCGRAB),
+    # so its events reach that program alone and no window; false when
+    # the device's event node cannot be opened.
+    #
+    # It grabs the device for a moment to find out: call it only between
+    # reports.
+    def grabbed? : Bool
+      path = event_path || return false
+      fd = LibC.open(path, LibC::O_RDONLY | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
+      return false if fd < 0
+      begin
+        return Errno.value == Errno::EBUSY if LibSys.ioctl(fd, LibSys::EVIOCGRAB, 1) < 0
+        LibSys.ioctl(fd, LibSys::EVIOCGRAB, 0)
+        false
+      ensure
+        LibC.close(fd)
+      end
+    end
+
+    # The device's /dev/input/event* node, found once through sysfs.
+    private def event_path : String?
+      @event_path ||= begin
+        name = Bytes.new(64)
+        return if LibSys.ioctl(@fd, LibSys::UI_GET_SYSNAME, name.to_unsafe) < 0
+        sys = String.new(name.to_unsafe)
+        event = Dir.children("/sys/devices/virtual/input/#{sys}").find(&.starts_with?("event")) || return
+        "/dev/input/#{event}"
+      rescue File::Error
+        nil
+      end
+    end
+
     # Removes the device; the kernel releases keys and buttons it held.
     def destroy : Nil
       return if @destroyed
@@ -107,14 +140,38 @@ module Poltergeist
       device
     end
 
+    # How long `#emit` waits for another program to let go of a device.
+    private GRAB_WAIT = 60.seconds
+
     # Emits *events* on *device*, then waits the pace so the compositor
     # reads devices in the order they were written to.
+    #
+    # While another program holds *device* grabbed, such as an input
+    # sharing tool sending the keyboard to another machine, it waits for
+    # the grab to end, at most `GRAB_WAIT`: the events would reach no
+    # window.
     def emit(device : Uinput, events : Enumerable({UInt16, UInt16, Int32})) : Nil
+      wait_ungrabbed(device)
       @lock.synchronize do
         raise Stopped.new("the stop key was pressed") if @stopped
         device.emit(events)
       end
       sleep @pace
+    end
+
+    private def wait_ungrabbed(device : Uinput) : Nil
+      return unless device.grabbed?
+      STDERR.puts "note: another program grabbed #{device.name}; waiting for it to let go"
+      deadline = Time.instant + GRAB_WAIT
+      while device.grabbed?
+        raise Stopped.new("the stop key was pressed") if @stopped
+        if Time.instant >= deadline
+          raise Error.new("another program held #{device.name} grabbed for #{GRAB_WAIT.total_seconds.to_i} s, so its input reaches no window")
+        end
+        sleep 100.milliseconds
+      end
+      # let the compositor see the device again before the events
+      sleep 100.milliseconds
     end
 
     # Removes every device and refuses further input.

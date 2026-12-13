@@ -44,9 +44,11 @@ still has to read its events before it sees them.
 ### Sessions
 
 `Poltergeist::Nested.new(output_width, output_height, layout:, variant:,
-sway:, timeout:)` starts sway on one headless output and returns the
-session; `close` stops it. `Nested.open` does both around a block.
-`Nested.available?` tells whether sway is installed.
+sway:, timeout:, cursor:)` starts sway on one headless output and returns
+the session; `close` stops it. `Nested.open` does both around a block.
+`Nested.available?` tells whether sway is installed. `cursor: false`
+draws the pointer invisible, so screenshots never show it: headless sway
+paints it into the output.
 
 - `display`, `env`: the `WAYLAND_DISPLAY` name, and the environment a
   child process needs (`WAYLAND_DISPLAY`, `SWAYSOCK`).
@@ -186,6 +188,11 @@ end
   `primary_selection` as above, when the compositor offers data control.
 - New devices wait `settle` (500 ms) for the compositor to open them;
   every report waits `pace` (4 ms).
+- While another program grabs a device (EVIOCGRAB), such as an input
+  sharing tool sending the keyboard to another machine, input waits for
+  it to let go, at most 60 s, then raises `Error`.
+- A move or press right after a button release waits out libinput's
+  debounce window (40 ms), which holds the release back but not motion.
 - `close` releases keys, buttons, fingers and the pen and removes the
   devices.
 
@@ -203,8 +210,15 @@ input, screenshots its window and compares the shots with golden PNGs.
 
 `kde` mode **takes over your keyboard and pointer**; press Escape on a
 real keyboard to abort. Both modes share the goldens: shots are opaque,
-with a translucent window composited over black. `kde` needs KDE Plasma 6
-on Wayland, read access to `/dev/input/event*` and `kbuildsycoca6`.
+with a translucent window composited over black, and show no pointer.
+`kde` needs KDE Plasma 6 on Wayland, read access to `/dev/input/event*`
+and `kbuildsycoca6`.
+
+In `kde` mode the window has no server-side decoration, so shots hold
+its client area whole. When another program's window takes the focus,
+the harness activates the app's window again before the next key or shot
+and prints a note; a window of the app itself taking the focus fails the
+case.
 
 ### Subjects
 

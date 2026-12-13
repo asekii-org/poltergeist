@@ -296,11 +296,13 @@ module Poltergeist
     end
 
     protected def send_motion(x : Float64, y : Float64) : Nil
+      after_release
       ux, uy = @area.units(x, y)
       @guard.emit(@device, { {LibSys::EV_ABS, Codes::ABS_X, ux}, {LibSys::EV_ABS, Codes::ABS_Y, uy} })
     end
 
     protected def send_relative(dx : Float64, dy : Float64) : Nil
+      after_release
       device = @relative ||= @guard.device(@settle, "#{StopWatch::PREFIX} mouse #{Process.pid}",
         keys: [Button::Left.value], rels: [Codes::REL_X, Codes::REL_Y])
       x = @remainder[0] + dx
@@ -312,12 +314,20 @@ module Poltergeist
     protected def send_button(button : Button, pressed : Bool) : Nil
       # libinput drops a release and press closer together than its 25 ms
       # debounce window as switch bounce, turning a double click into one
-      if pressed && (released = @released)
-        wait = RELEASE_GAP - released.elapsed
-        sleep wait if wait.positive?
-      end
+      after_release if pressed
       @guard.emit(@device, { {LibSys::EV_KEY, button.value, pressed ? 1 : 0} })
       @released = Time.instant unless pressed
+    end
+
+    # Waits out libinput's debounce window after a release. libinput holds
+    # the release back for that window but passes motion at once, so a move
+    # right after a click would reach the program before the release: the
+    # click would land where the pointer went.
+    private def after_release : Nil
+      released = @released || return
+      wait = RELEASE_GAP - released.elapsed
+      sleep wait if wait.positive?
+      @released = nil
     end
 
     protected def send_wheel(dx : Int32, dy : Int32) : Nil

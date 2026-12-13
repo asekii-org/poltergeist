@@ -32,6 +32,18 @@ module Poltergeist
     @clipboard : Clipboard?
     @primary_selection : Clipboard?
     @screencopy : Screencopy?
+    @cursors : String?
+
+    private BLANK_THEME = "poltergeist-blank"
+
+    # The names a pointer may ask for: the cursor-shape protocol's and the
+    # classic X ones.
+    private CURSOR_NAMES = %w(default context-menu help pointer progress wait cell crosshair text vertical-text
+      alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize
+      se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize
+      all-scroll zoom-in zoom-out dnd-ask all-resize left_ptr xterm hand1 hand2 watch left_ptr_watch
+      question_arrow crossed_circle fleur sb_h_double_arrow sb_v_double_arrow top_side bottom_side
+      left_side right_side top_left_corner top_right_corner bottom_left_corner bottom_right_corner)
 
     # Returns whether the *sway* executable can be found.
     def self.available?(sway : String = "sway") : Bool
@@ -41,9 +53,9 @@ module Poltergeist
     # Opens a session, yields it and closes it afterwards.
     def self.open(output_width : Int32 = 1280, output_height : Int32 = 800, *, layout : String = "us",
                   variant : String = "", visible : Bool = false, sway : String = "sway",
-                  timeout : Time::Span = 5.seconds, & : Nested ->)
+                  timeout : Time::Span = 5.seconds, cursor : Bool = true, & : Nested ->)
       session = new(output_width, output_height, layout: layout, variant: variant, visible: visible, sway: sway,
-        timeout: timeout)
+        timeout: timeout, cursor: cursor)
       begin
         yield session
       ensure
@@ -58,13 +70,17 @@ module Poltergeist
     # Wayland session to watch the test in; the session's own keyboard and
     # mouse do not reach the programs inside.
     #
+    # With *cursor* false the pointer is invisible, so screenshots never show
+    # it: sway and the programs that draw their own pointer get a blank
+    # cursor theme.
+    #
     # Call `#close` when done, or use `.open`: the compositor runs until then.
     # Raises `Error` when sway is missing, fails or does not start within
     # *timeout*, or when *visible* is set outside a Wayland session, and
     # `ArgumentError` for an unknown layout or a bad size.
     def initialize(@output_width : Int32 = 1280, @output_height : Int32 = 800, *, layout : String = "us",
                    variant : String = "", visible : Bool = false, sway : String = "sway",
-                   timeout : Time::Span = 5.seconds)
+                   timeout : Time::Span = 5.seconds, cursor : Bool = true)
       raise ArgumentError.new("output size must be positive") unless output_width > 0 && output_height > 0
       executable = Process.find_executable(sway) || raise Error.new("#{sway} is not installed")
       host = ENV["WAYLAND_DISPLAY"]?.presence if visible
@@ -74,8 +90,10 @@ module Poltergeist
       Dir.mkdir(@dir)
       display_file = File.join(@dir, "display")
       log = File.join(@dir, "log")
-      File.write(File.join(@dir, "config"), String.build { |io| Nested.config(io, output_width, output_height, visible, display_file) })
+      @cursors = Nested.blank_cursors(@dir) unless cursor
+      File.write(File.join(@dir, "config"), String.build { |io| Nested.config(io, output_width, output_height, visible, display_file, !cursor) })
       env = {
+        "XCURSOR_PATH"            => @cursors || ENV["XCURSOR_PATH"]?,
         "WLR_BACKENDS"            => visible ? "wayland" : "headless",
         "WLR_LIBINPUT_NO_DEVICES" => "1",
         "WLR_RENDERER"            => "pixman",
@@ -100,12 +118,33 @@ module Poltergeist
       end
     end
 
-    protected def self.config(io : IO, width : Int32, height : Int32, visible : Bool, display_file : String) : Nil
+    protected def self.config(io : IO, width : Int32, height : Int32, visible : Bool, display_file : String,
+                              blank : Bool = false) : Nil
       io << "output * resolution " << width << 'x' << height << " position 0 0\n"
+      io << "seat * xcursor_theme " << BLANK_THEME << " 24\n" if blank
       io << "default_border none\nfocus_follows_mouse no\nxwayland disable\n"
       # the host's devices get a seat of their own, so they cannot disturb the test
       io << "seat host attach 0:0:wayland-pointer-seat0\nseat host attach 0:0:wayland-keyboard-seat0\n" if visible
       io << "exec sh -c 'echo $WAYLAND_DISPLAY > " << display_file << "'\n"
+    end
+
+    # Writes a cursor theme whose every cursor is one transparent pixel
+    # under *dir* and returns its search path.
+    protected def self.blank_cursors(dir : String) : String
+      root = File.join(dir, "icons")
+      theme = File.join(root, BLANK_THEME)
+      cursors = File.join(theme, "cursors")
+      Dir.mkdir_p(cursors)
+      File.write(File.join(theme, "index.theme"), "[Icon Theme]\nName=#{BLANK_THEME}\n")
+      image = IO::Memory.new
+      # Xcursor file: header, one table entry, one 1x1 image chunk
+      {0x72756358_u32, 16_u32, 0x10000_u32, 1_u32,
+       0xfffd0002_u32, 24_u32, 28_u32,
+       36_u32, 0xfffd0002_u32, 24_u32, 1_u32, 1_u32, 1_u32, 0_u32, 0_u32, 0_u32, 0_u32}.each do |word|
+        image.write_bytes(word, IO::ByteFormat::LittleEndian)
+      end
+      CURSOR_NAMES.each { |name| File.write(File.join(cursors, name), image.to_slice) }
+      root
     end
 
     protected def self.wait_for_display(process : Process, path : String, log : String, timeout : Time::Span) : String
@@ -160,7 +199,12 @@ module Poltergeist
 
     # Returns the environment a program needs to connect to the session.
     def env : Hash(String, String)
-      {"WAYLAND_DISPLAY" => @display, "SWAYSOCK" => File.join(@dir, "sock")}
+      env = {"WAYLAND_DISPLAY" => @display, "SWAYSOCK" => File.join(@dir, "sock")}
+      @cursors.try do |path|
+        env["XCURSOR_PATH"] = path
+        env["XCURSOR_THEME"] = BLANK_THEME
+      end
+      env
     end
 
     # Points this process at the session: sets `WAYLAND_DISPLAY` and

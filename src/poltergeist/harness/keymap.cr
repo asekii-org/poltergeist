@@ -98,13 +98,16 @@ class Poltergeist::Harness::Keymap
   end
 
   # Yields xkb keycode, evdev code, keysym, modifier mask and level for
-  # every single-keysym level of the keys with an evdev code below 256.
+  # every single-keysym level of the keys a `Poltergeist::Key` can press.
+  # Other codes, such as `<LVL3>` (evdev 84), exist on no keyboard the
+  # harness makes: a compositor never sees them.
   private def each_level(keymap : Void*, group : UInt32, &) : Nil
     min = LibXkb.xkb_keymap_min_keycode(keymap)
     max = LibXkb.xkb_keymap_max_keycode(keymap)
     (min..max).each do |key|
       next if key < EVDEV_OFFSET || key - EVDEV_OFFSET > 255
       code = (key - EVDEV_OFFSET).to_u16
+      next unless Poltergeist::Key.from_value?(code)
       LibXkb.xkb_keymap_num_levels_for_key(keymap, key, group).times do |level|
         syms = ::Pointer(UInt32).null
         next unless LibXkb.xkb_keymap_key_get_syms_by_level(keymap, key, group, level, pointerof(syms)) == 1

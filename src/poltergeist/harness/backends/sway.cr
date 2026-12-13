@@ -30,7 +30,7 @@ class Poltergeist::Harness::Backends::Sway < Poltergeist::Harness::Backend
     super(Keymap.new("us", nil, "pc105", nil, 0))
     raise Error.new("-S needs a Wayland session") if show && !ENV["WAYLAND_DISPLAY"]?.presence
     @nested = begin
-      Poltergeist::Nested.new(WIDTH, HEIGHT, visible: show, timeout: timeout)
+      Poltergeist::Nested.new(WIDTH, HEIGHT, visible: show, timeout: timeout, cursor: false)
     rescue ex : Poltergeist::Error
       raise Error.new(ex.message)
     end

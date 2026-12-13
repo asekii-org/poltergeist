@@ -31,8 +31,11 @@ opened afterwards land in the session. For child processes pass
 ## API
 
 - `Nested.new(output_width = 1280, output_height = 800, layout: "us",
-  variant: "", sway: "sway", timeout: 5.seconds)`; `Nested.open(...) { }`
-  closes for you. `close` is idempotent; the compositor runs until then.
+  variant: "", sway: "sway", timeout: 5.seconds, cursor: true)`;
+  `Nested.open(...) { }` closes for you. `close` is idempotent; the
+  compositor runs until then. `cursor: false` makes the pointer invisible
+  (a blank Xcursor theme; `env` adds `XCURSOR_PATH`, `XCURSOR_THEME`), so
+  screenshots never show it.
 - `display`, `env`, `export`, `width`/`height` (logical),
   `output_width`/`output_height`, `scale=`, `command(sway_command)`,
   `layout(layout, variant = "")` (switches the virtual keyboard's keymap,
@@ -71,6 +74,12 @@ opened afterwards land in the session. For child processes pass
 - Input goes to whatever has focus on the real desktop: check the target
   window is focused before typing. A real press of `stop` removes all
   devices; afterwards input raises `Stopped` (`stopped?`).
+- A device another program grabs (EVIOCGRAB, e.g. input sharing to
+  another machine) delays input until the grab ends, at most 60 s, then
+  `Error` "another program held NAME grabbed for 60 s, so its input
+  reaches no window". It prints a `note:` line to stderr while waiting.
+- Motion or a press right after a button release waits 40 ms: libinput
+  delays the release by its debounce window but not motion.
 - `keyboard` uses the compositor's keymap (or `layout:`). `pointer`
   `move_to` maps over the workspace bounding box (`x`, `y`, `width`,
   `height`, `screens`); `scroll` raises `Error` (use `wheel`).
@@ -101,6 +110,13 @@ opened afterwards land in the session. For child processes pass
 - Modes: `kde` (default; the real Plasma session, takes over keyboard and
   pointer, stops on a real Escape press with exit 130 "aborted by Escape")
   and `sway` (nested headless sway, for CI; `-S` shows it as a window).
+  Shots show no pointer in either mode.
+- `kde`: the window loses its server-side decoration and keeps its client
+  size. When another program's window takes the focus (e.g. the one
+  `wl-paste` maps on clipboard changes), the next key or shot activates
+  the app again and prints `note: took the focus back from CLASS (pid N)`;
+  focus going to the app's own other window, or to none, fails "the
+  window lost the keyboard focus to …".
 - Cases file grammar (keys, steps, escapes) is in README.md "Cases file".
   Key `layout: LAYOUT [VARIANT]` types the case on that xkb layout (`key`
   and `type` name what the layout types: on `fr`, `key ctrl+q` presses
