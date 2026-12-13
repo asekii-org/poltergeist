@@ -209,8 +209,9 @@ input, screenshots its window and compares the shots with golden PNGs.
 | `sway`          | a nested sway, headless or windowed (`-S`) | screencopy       |
 
 `kde` mode **takes over your keyboard and pointer**; press Escape on a
-real keyboard to abort. Both modes share the goldens: shots are opaque,
-with a translucent window composited over black, and show no pointer.
+real keyboard to abort. Each mode has its own goldens, falling back to
+the shared ones: shots are opaque, with a translucent window composited
+over black, and show no pointer.
 `kde` needs KDE Plasma 6 on Wayland, read access to `/dev/input/event*`
 and `kbuildsycoca6`.
 
@@ -293,8 +294,9 @@ window's state (`swaymsg -t get_tree`).
 keys and its `steps`, a list of strings; `#` starts a comment. Quote a
 string that holds `: ` or ` #`; single quotes keep backslashes for the
 escapes below. Coordinates are logical pixels in the window's client
-area. Goldens live in `goldens/<case>/<shot>.png` next to the cases
-file.
+area. Goldens live next to the cases file: a mode's own in
+`goldens/<mode>/<case>/<shot>.png`, else the shared
+`goldens/<case>/<shot>.png`. `-u` writes the mode's own.
 
 | Key                        | Meaning                             | Default    |
 |----------------------------|-------------------------------------|------------|

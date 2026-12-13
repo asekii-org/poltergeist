@@ -97,9 +97,26 @@ class Poltergeist::Harness::Case
   end
 
   # :nodoc:
-  # Returns the directory holding the golden screenshots of this case.
+  # Returns the directory holding the golden screenshots of this case
+  # that all modes share.
   def goldens : String
     File.join(File.dirname(@path), "goldens", @name)
+  end
+
+  # :nodoc:
+  # Returns the directory holding the golden screenshots of this case in
+  # *mode*.
+  def goldens(mode : String) : String
+    File.join(File.dirname(@path), "goldens", mode, @name)
+  end
+
+  # :nodoc:
+  # Returns the golden of the shot *name* in *mode*: the mode's own when
+  # it exists, else the shared one.
+  def golden(name : String, mode : String) : String
+    own = File.join(goldens(mode), "#{name}.png")
+    shared = File.join(goldens, "#{name}.png")
+    File.exists?(own) || !File.exists?(shared) ? own : shared
   end
 
   # :nodoc:

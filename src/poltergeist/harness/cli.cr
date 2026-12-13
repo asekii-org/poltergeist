@@ -73,7 +73,7 @@ module Poltergeist::Harness::CLI
       return 2
     end
     resolved = Process.find_executable(binary) || (STDERR.puts "cannot find #{binary}"; return 2)
-    options = Runner::Options.new(resolved, out_dir, update, fail_fast, verbose)
+    options = Runner::Options.new(resolved, out_dir, update, fail_fast, verbose, mode)
     run_cases(cases, options, mode, show, subject)
   end
 

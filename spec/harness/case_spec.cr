@@ -35,6 +35,7 @@ describe Poltergeist::Harness::Case do
     {c.name, c.x, c.y, c.timeout}.should eq({"demo", 100, 100, 30.seconds})
     c.path.should eq("/cases/cases.yml")
     c.goldens.should eq("/cases/goldens/demo")
+    c.goldens("sway").should eq("/cases/goldens/sway/demo")
     c.steps.should eq([Steps::Settle.new(9)] of Poltergeist::Harness::Case::Step)
     c.modes.should be_empty
     set = c.field?("set").should_not be_nil
@@ -52,6 +53,24 @@ describe Poltergeist::Harness::Case do
 
   it "reads a multi-line run" do
     options("  run: |\n    echo a\n    echo b\n").command.should eq("echo a\necho b\n")
+  end
+
+  it "finds a mode's own golden, else the shared one" do
+    dir = File.join(Dir.tempdir, "poltergeist-goldens-#{Process.pid}")
+    begin
+      Dir.mkdir_p(File.join(dir, "goldens", "demo"))
+      Dir.mkdir_p(File.join(dir, "goldens", "kde", "demo"))
+      File.write(File.join(dir, "goldens", "demo", "a.png"), "")
+      File.write(File.join(dir, "goldens", "demo", "b.png"), "")
+      File.write(File.join(dir, "goldens", "kde", "demo", "b.png"), "")
+      c = Poltergeist::Harness::Case.parse("demo:\n  steps: [settle]\n", File.join(dir, "cases.yml")).first
+      c.golden("a", "kde").should eq(File.join(dir, "goldens", "demo", "a.png"))
+      c.golden("b", "kde").should eq(File.join(dir, "goldens", "kde", "demo", "b.png"))
+      c.golden("b", "sway").should eq(File.join(dir, "goldens", "demo", "b.png"))
+      c.golden("c", "sway").should eq(File.join(dir, "goldens", "sway", "demo", "c.png"))
+    ensure
+      FileUtils.rm_rf(dir)
+    end
   end
 
   it "resolves font files against the cases file" do

@@ -105,8 +105,10 @@ opened afterwards land in the session. For child processes pass
 - CLI: `HARNESS [-m kde|sway] [-S] [-b BINARY] [-c FILE] [-o DIR] [-u] [-x]
   [-v] [CASE...]`, `HARNESS setup` (once per executable path, for KWin
   ScreenShot2). Exit 0 pass, 1 a case failed, 2 usage/cases error.
-  Output in `out/<case>/` (log, shots, `<shot>.diff.png`); goldens in
-  `goldens/<case>/<shot>.png` next to the cases file; `-u` rewrites them.
+  Output in `out/<case>/` (log, shots, `<shot>.diff.png`). Goldens sit
+  next to the cases file: `goldens/<mode>/<case>/<shot>.png` (`kde`,
+  `sway`), else the shared `goldens/<case>/<shot>.png`; `-u` writes the
+  mode's own.
 - Modes: `kde` (default; the real Plasma session, takes over keyboard and
   pointer, stops on a real Escape press with exit 130 "aborted by Escape")
   and `sway` (nested headless sway, for CI; `-S` shows it as a window).

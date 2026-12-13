@@ -17,7 +17,8 @@ class Poltergeist::Harness::Runner
   record Result, test : Case, passed : Bool, message : String?, elapsed : Time::Span
 
   # Options of a run.
-  record Options, binary : String, out_dir : String, update : Bool, fail_fast : Bool, verbose : Bool
+  record Options, binary : String, out_dir : String, update : Bool, fail_fast : Bool, verbose : Bool,
+    mode : String = "kde"
 
   # Errors of the steps that fail the case instead of the run.
   private alias StepError = Backend::Error | KWin::Error | Input::Error | Screenshot::Error | Image::Error |
@@ -197,13 +198,14 @@ class Poltergeist::Harness::Runner
 
   private def shoot(step : Case::Steps::Shoot, test : Case, dir : String, deadline : Time::Instant) : Nil
     actual = settle(deadline)
-    golden = File.join(test.goldens, "#{step.name}.png")
     actual_path = File.join(dir, "#{step.name}.png")
     if @options.update
+      golden = File.join(test.goldens(@options.mode), "#{step.name}.png")
       Dir.mkdir_p(File.dirname(golden))
       actual.write(golden)
       return
     end
+    golden = test.golden(step.name, @options.mode)
     actual.write(actual_path)
     unless File.exists?(golden)
       raise Failure.new("line #{step.line}: no golden #{golden} (run with -u to accept #{actual_path})")
