@@ -125,6 +125,8 @@ module Poltergeist
     getter? stopped = false
     @lock = Thread::Mutex.new
     @devices = [] of Uinput
+    # Devices whose grab `#emit` has checked.
+    @checked = [] of Uinput
 
     def initialize(@pace : Time::Span)
     end
@@ -140,18 +142,14 @@ module Poltergeist
       device
     end
 
-    # How long `#emit` waits for another program to let go of a device.
-    private GRAB_WAIT = 60.seconds
-
     # Emits *events* on *device*, then waits the pace so the compositor
     # reads devices in the order they were written to.
     #
-    # While another program holds *device* grabbed, such as an input
-    # sharing tool sending the keyboard to another machine, it waits for
-    # the grab to end, at most `GRAB_WAIT`: the events would reach no
-    # window.
+    # The first report of a device that another program holds grabbed,
+    # such as an input sharing tool, prints a note: its input goes where
+    # that program sends it, which may be no window here.
     def emit(device : Uinput, events : Enumerable({UInt16, UInt16, Int32})) : Nil
-      wait_ungrabbed(device)
+      note_grab(device)
       @lock.synchronize do
         raise Stopped.new("the stop key was pressed") if @stopped
         device.emit(events)
@@ -159,19 +157,11 @@ module Poltergeist
       sleep @pace
     end
 
-    private def wait_ungrabbed(device : Uinput) : Nil
+    private def note_grab(device : Uinput) : Nil
+      return if @checked.any?(&.same?(device))
+      @checked << device
       return unless device.grabbed?
-      STDERR.puts "note: another program grabbed #{device.name}; waiting for it to let go"
-      deadline = Time.instant + GRAB_WAIT
-      while device.grabbed?
-        raise Stopped.new("the stop key was pressed") if @stopped
-        if Time.instant >= deadline
-          raise Error.new("another program held #{device.name} grabbed for #{GRAB_WAIT.total_seconds.to_i} s, so its input reaches no window")
-        end
-        sleep 100.milliseconds
-      end
-      # let the compositor see the device again before the events
-      sleep 100.milliseconds
+      STDERR.puts "note: another program grabbed #{device.name}; its input goes where that program sends it"
     end
 
     # Removes every device and refuses further input.
@@ -180,6 +170,7 @@ module Poltergeist
         @stopped = true
         @devices.each(&.destroy)
         @devices.clear
+        @checked.clear
       end
     end
   end

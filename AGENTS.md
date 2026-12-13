@@ -74,10 +74,10 @@ opened afterwards land in the session. For child processes pass
 - Input goes to whatever has focus on the real desktop: check the target
   window is focused before typing. A real press of `stop` removes all
   devices; afterwards input raises `Stopped` (`stopped?`).
-- A device another program grabs (EVIOCGRAB, e.g. input sharing to
-  another machine) delays input until the grab ends, at most 60 s, then
-  `Error` "another program held NAME grabbed for 60 s, so its input
-  reaches no window". It prints a `note:` line to stderr while waiting.
+- A device another program grabs (EVIOCGRAB, e.g. an input sharing tool
+  that re-emits it, or sends it to another machine) prints once to stderr
+  `note: another program grabbed NAME; its input goes where that program
+  sends it`. Input continues; where it lands is up to that program.
 - Motion or a press right after a button release waits 40 ms: libinput
   delays the release by its debounce window but not motion.
 - `keyboard` uses the compositor's keymap (or `layout:`). `pointer`

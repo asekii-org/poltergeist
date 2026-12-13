@@ -188,9 +188,9 @@ end
   `primary_selection` as above, when the compositor offers data control.
 - New devices wait `settle` (500 ms) for the compositor to open them;
   every report waits `pace` (4 ms).
-- While another program grabs a device (EVIOCGRAB), such as an input
-  sharing tool sending the keyboard to another machine, input waits for
-  it to let go, at most 60 s, then raises `Error`.
+- When another program grabs a device (EVIOCGRAB), such as an input
+  sharing tool, its first report prints a note to stderr: the input goes
+  where that program sends it, maybe to another machine.
 - A move or press right after a button release waits out libinput's
   debounce window (40 ms), which holds the release back but not motion.
 - `close` releases keys, buttons, fingers and the pen and removes the
