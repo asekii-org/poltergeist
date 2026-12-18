@@ -169,6 +169,11 @@ module Poltergeist
       end
     end
 
+    # Returns the names of the devices another program holds grabbed.
+    def grabbed : Array(String)
+      @lock.synchronize { @devices.select(&.grabbed?).map(&.name) }
+    end
+
     private def note_grab(device : Uinput) : Nil
       return if @checked.any?(&.same?(device))
       @checked << device

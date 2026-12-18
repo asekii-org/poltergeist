@@ -156,6 +156,25 @@ opened afterwards land in the session. For child processes pass
   center as 0–1 fractions of the image; raise `Judge::Error`) and assign
   it to `Poltergeist::Harness.judge`.
 
+## MCP server (agents driving GUIs)
+
+- `src/poltergeist/mcp/main.cr` builds `poltergeist-mcp` (stdio; `check`,
+  `setup`, `version`); `require "poltergeist/mcp"` +
+  `Poltergeist::MCP.serve(input, output)` embeds it. Not loaded by
+  `require "poltergeist"`. Tools: README.md "MCP server".
+- Everything under `Poltergeist::MCP` but `serve` is `:nodoc:`. Tools are
+  data in `mcp/tools/*.cr` (a new one goes in a list there); input steps
+  are the `STEPS` table in `mcp/tools/input.cr`; a kind of desktop is a
+  `Desktop` subclass in `mcp/desktops/`.
+- `Harness::Input` drives any `Harness::Device` (keymap plus raw events);
+  harness backends and MCP desktops both are one.
+- Nothing may print to stdout while serving: it carries the protocol.
+- Live screenshots need `poltergeist-mcp setup` once per executable path.
+- `spec/mcp` covers nested sessions. Check live window handling without
+  touching the desktop on `kwin_wayland --virtual` in a `dbus-run-session`
+  with `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1`; not input: uinput devices
+  reach every compositor on the machine.
+
 ## Errors and gotchas
 
 - `Poltergeist::Error`: sway missing or failing to start (message has the

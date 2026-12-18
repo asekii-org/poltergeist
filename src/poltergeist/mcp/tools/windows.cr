@@ -1,0 +1,156 @@
+require "./instructions"
+
+module Poltergeist::MCP::Tools
+  private WINDOW = %("type": "string", "description": "Window id, app id, or part of the title.")
+
+  # The long edge a screenshot is reduced to unless asked otherwise.
+  private MAX_SIZE = 1568
+
+  # Returns a picture from the block once two in a row, 100 ms apart, are
+  # the same, or the last one after *limit*, and whether it held still.
+  protected def self.settled(reply : Reply, limit : Time::Span, & : -> {Harness::Image, Harness::Rect}) : {Harness::Image, Harness::Rect, Bool}
+    deadline = Time.instant + limit
+    last = yield
+    loop do
+      return {last[0], last[1], limit.zero?} if Time.instant >= deadline
+      reply.wait(100.milliseconds)
+      now = yield
+      return {now[0], now[1], true} if now == last
+      last = now
+    end
+  end
+
+  # Answers a picture of *window*, or of *region* or all of the desktop.
+  protected def self.show(session : Session, shots : Shots, reply : Reply, *, window : View? = nil,
+                          region : Harness::Rect? = nil, settle : Time::Span = 1.second,
+                          max_size : Int32 = MAX_SIZE, path : String? = nil) : Nil
+    desktop = session.desktop
+    part = region ? desktop.clip(region) : desktop.area
+    image, area, still = settled(reply, settle) do
+      window ? desktop.shot(desktop.windows.find(&.id.== window.id) || raise Failure.new("the window is gone")) : {desktop.shot(part), part}
+    end
+    raise Failure.new("the window has no content to show") if image.width == 0 || image.height == 0
+    if path
+      raise Failure.new("path must be absolute") unless Path[path].absolute?
+      image.write(path)
+    end
+    factor = max_size / Math.max(image.width, image.height)
+    if factor < 1
+      image = image.shrink(Math.max((image.width * factor).round.to_i, 1), Math.max((image.height * factor).round.to_i, 1))
+    end
+    shot = shots.add(session.id, area, image.width, image.height)
+    png = IO::Memory.new
+    image.write(png)
+    reply.text("screenshot #{shot.id}: #{shot.width}x#{shot.height}, shows #{area.width}x#{area.height} logical pixels at " \
+               "#{area.x},#{area.y}#{"; still changing" unless still}#{"; full size saved to #{path}" if path}")
+    reply.picture(png.to_slice)
+  end
+
+  # Returns the position of *args*' *x* and *y* on the desktop, read off
+  # screenshot *shot* unless nil.
+  protected def self.position(args : Args, desktop : Desktop, shot : Shot?, x : String = "x", y : String = "y") : {Int32, Int32}
+    point(args.float?(x) || args.fail("#{x} is required"), args.float?(y) || args.fail("#{y} is required"), desktop, shot)
+  end
+
+  protected def self.point(x : Float64, y : Float64, desktop : Desktop, shot : Shot?) : {Int32, Int32}
+    return shot.locate(x, y) if shot
+    raise Failure.new("#{x},#{y} is outside the desktop") unless desktop.area.includes?(x.floor.to_i, y.floor.to_i)
+    {x.floor.to_i, y.floor.to_i}
+  end
+
+  WINDOWS = [
+    Tool.new("windows", "The session's windows: id, app id, title, pid, content area in logical desktop pixels, state, focus.",
+      "{#{SESSION}}", reads: true) do |sessions, args, reply|
+      windows = sessions.get(args.string?("session")).desktop.windows
+      reply.text(windows.join('\n', &.describe).presence || "no windows")
+    end,
+    Tool.new("window", "Focus, place, change the state of, or close a window.", <<-JSON, ["window", "action"], destroys: true) do |sessions, args, reply|
+      {"window": {#{WINDOW}},
+       "action": {"type": "string", "enum": ["focus", "place", "state", "close"]},
+       "x": {"type": "integer", "description": "place: left edge of the content; default unchanged."},
+       "y": {"type": "integer", "description": "place: top edge."},
+       "width": {"type": "integer", "description": "place: content width."},
+       "height": {"type": "integer", "description": "place: content height."},
+       "state": {"type": "string", "enum": ["normal", "maximized", "fullscreen", "minimized"], "description": "state: what to bring it to; nested windows are only normal or fullscreen."},
+       #{SESSION}}
+      JSON
+      session = sessions.get(args.string?("session"))
+      desktop = session.desktop
+      view = session.window(args.string("window"))
+      case action = args.choice("action", {"focus", "place", "state", "close"}, "")
+      when "focus" then desktop.focus(view)
+      when "place"
+        area = view.area
+        width = args.int?("width") || area.width
+        height = args.int?("height") || area.height
+        args.fail("width and height must be positive") unless width > 0 && height > 0
+        desktop.place(view, args.int?("x") || area.x, args.int?("y") || area.y, width, height)
+      when "state" then desktop.state(view, args.choice("state", Desktop::STATES, ""))
+      else              desktop.close_window(view)
+      end
+      # the compositor and the program settle the new place together
+      reply.wait(200.milliseconds)
+      now = desktop.windows.find(&.id.== view.id)
+      reply.text(now ? now.describe : "closed #{view.title.inspect}")
+      reply.text("it is still open; it may be asking something") if action == "close" && now
+    end,
+    Tool.new("screenshot", "Look at the desktop, a window, or a region. Waits until the picture holds still. " \
+                           "Large pictures are reduced; zoom in with region to read small text or aim precisely.", <<-JSON, reads: true) do |sessions, args, reply|
+      {"window": {#{WINDOW}},
+       "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] to show instead of a window."},
+       #{SHOT},
+       "settle": {"type": "number", "default": 1, "description": "Most seconds to wait for it to hold still, 0 to 30; 0 takes it at once."},
+       "max_size": {"type": "integer", "default": #{MAX_SIZE}, "description": "Longest edge of the picture in pixels, 64 to 4096."},
+       "path": {"type": "string", "description": "Also save it there in full size, as PNG; an absolute path."},
+       #{SESSION}}
+      JSON
+      session = sessions.get(args.string?("session"))
+      window = args.string?("window").try { |name| session.window(name) }
+      region = args.numbers?("region", 4).try do |(x, y, width, height)|
+        args.fail("region must have a positive size") unless width >= 1 && height >= 1
+        if shot = args.int?("shot").try { |id| sessions.shots.get(id, session.id) }
+          shot.locate(x, y, width, height)
+        else
+          Harness::Rect.new(x.round.to_i, y.round.to_i, width.round.to_i, height.round.to_i)
+        end
+      end
+      args.fail("give window or region, not both") if window && region
+      show(session, sessions.shots, reply, window: window, region: region, settle: args.seconds("settle", 1, 30),
+        max_size: (args.int?("max_size") || MAX_SIZE).clamp(64, 4096), path: args.string?("path"))
+    end,
+    Tool.new("wait", "Wait until every given condition holds; fails after the timeout.", <<-JSON, reads: true) do |sessions, args, reply|
+      {"window": {"type": "string", "description": "A window with this id, app id or part of the title is open."},
+       "gone": {"type": "string", "description": "No window with this id, app id or part of the title is open."},
+       "focused": {"type": "string", "description": "The window with this id, app id or part of the title has the keyboard focus."},
+       "pid": {"type": "integer", "description": "Program that log and exited are about."},
+       "log": {"type": "string", "description": "The program has printed this text."},
+       "exited": {"type": "boolean", "description": "The program has ended."},
+       "timeout": {"type": "number", "default": 10, "description": "Seconds, 0 to 120."},
+       #{SESSION}}
+      JSON
+      session = sessions.get(args.string?("session"))
+      program = args.int?("pid").try { |pid| session.program(pid) }
+      window, gone, focused = args.string?("window"), args.string?("gone"), args.string?("focused")
+      log, exited = args.string?("log"), args.bool("exited")
+      args.fail("log and exited need pid") if (log || exited) && !program
+      args.fail("give a condition") unless window || gone || focused || log || exited
+      deadline = Time.instant + args.seconds("timeout", 10, 120)
+      loop do
+        missing = [] of String
+        missing << "window #{window.inspect} is not open" if window && !session.window?(window)
+        missing << "window #{gone.inspect} is still open" if gone && session.window?(gone)
+        missing << "window #{focused.inspect} has no focus" if focused && !session.window?(focused).try(&.focused)
+        if program
+          missing << "#{program.pid} has not printed #{log.inspect}" if log && !File.read(program.log).scrub.includes?(log)
+          missing << "#{program.pid} still runs" if exited && program.running?
+        end
+        break if missing.empty?
+        raise Failure.new("timed out: #{missing.join("; ")}") if Time.instant >= deadline
+        reply.wait(50.milliseconds)
+      end
+      lines = session.desktop.windows.map { |each| "window #{each.describe}" }
+      lines << "program #{program.describe}" if program
+      reply.text(lines.join('\n').presence || "no windows")
+    end,
+  ]
+end

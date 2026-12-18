@@ -17,6 +17,10 @@ dependencies:
     github: asekii-org/wayland
     version: "~> 0.1"
 
+targets:
+  poltergeist-mcp:
+    main: src/poltergeist/mcp/main.cr
+
 libraries:
   wayland-client: ">= 1.22"
   xkbcommon: ">= 1.5"

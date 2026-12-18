@@ -1,0 +1,146 @@
+require "../bus"
+require "../desktop"
+
+# :nodoc:
+# A nested sway session, apart from the user's desktop: its own windows,
+# input devices, clipboard and D-Bus session bus.
+class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
+  getter keymap : Harness::Keymap
+
+  @bus : Bus
+
+  def initialize(width : Int32, height : Int32, layout : String, variant : String, visible : Bool, cursor : Bool)
+    @keymap = Nested.keymap(layout, variant)
+    @layout = {layout, variant}
+    @nested = Poltergeist::Nested.new(width, height, layout: layout, variant: variant, visible: visible, cursor: cursor)
+    @bus = begin
+      Bus.new(Nested.env(@nested))
+    rescue ex
+      @nested.close
+      raise ex
+    end
+  end
+
+  # pc105 is the model the session's virtual keyboard has.
+  protected def self.keymap(layout : String, variant : String) : Harness::Keymap
+    Harness::Keymap.new(layout, variant.presence, "pc105", nil, 0)
+  end
+
+  protected def self.env(nested : Poltergeist::Nested) : Hash(String, String?)
+    env = {"DISPLAY" => nil, "XDG_SESSION_TYPE" => "wayland", "XDG_CURRENT_DESKTOP" => "sway"} of String => String?
+    nested.env.each { |key, value| env[key] = value }
+    env
+  end
+
+  def env : Hash(String, String?)
+    Nested.env(@nested).merge({"DBUS_SESSION_BUS_ADDRESS" => @bus.address} of String => String?)
+  end
+
+  def area : Harness::Rect
+    Harness::Rect.new(0, 0, @nested.width, @nested.height)
+  end
+
+  def describe : String
+    layout, variant = @layout
+    "nested, #{@nested.width}x#{@nested.height} at scale #{@nested.scale}, " \
+    "layout #{layout}#{" #{variant}" unless variant.empty?}, WAYLAND_DISPLAY=#{@nested.display}"
+  end
+
+  def nested(feature : String) : Poltergeist::Nested
+    @nested
+  end
+
+  # Switches the keyboard to the xkb *layout* and *variant*.
+  def layout(layout : String, variant : String) : Nil
+    keymap = Nested.keymap(layout, variant)
+    @nested.layout(layout, variant)
+    @keymap = keymap
+    @layout = {layout, variant}
+  end
+
+  def windows : Array(View)
+    @nested.windows.map do |window|
+      View.new(window.id.to_s, window.app_id || "", window.title || "", window.pid.to_i64,
+        Harness::Rect.new(window.x, window.y, window.width, window.height), window.focused?,
+        window.fullscreen? ? "fullscreen" : "normal")
+    end
+  end
+
+  def focus(view : View) : Nil
+    command(view, "focus")
+  end
+
+  def check_keys(view : View?) : Nil
+    raise Failure.new("no window has the keyboard focus") unless windows.any?(&.focused)
+  end
+
+  def close_window(view : View) : Nil
+    command(view, "kill")
+  end
+
+  def place(view : View, x : Int32, y : Int32, width : Int32, height : Int32) : Nil
+    command(view, "floating enable, resize set width #{width} px height #{height} px, move absolute position #{x} #{y}")
+  end
+
+  def state(view : View, state : String) : Nil
+    case state
+    when "fullscreen" then command(view, "fullscreen enable")
+    when "normal"     then command(view, "fullscreen disable")
+    else                   raise Failure.new("sway windows are only normal or fullscreen")
+    end
+  end
+
+  def shot(area : Harness::Rect) : Harness::Image
+    shot = @nested.screenshot
+    image = Harness::Image.new(shot.width, shot.height, shot.pixels)
+    return image if area == self.area
+    scale = @nested.scale
+    image.crop(Harness::Rect.new((area.x * scale).round.to_i, (area.y * scale).round.to_i,
+      (area.width * scale).round.to_i, (area.height * scale).round.to_i))
+  end
+
+  def shot(view : View) : {Harness::Image, Harness::Rect}
+    area = clip(view.area)
+    {shot(area), area}
+  end
+
+  def key(code : UInt16, down : Bool) : Nil
+    key = Key.new(code)
+    down ? @nested.keyboard.press(key) : @nested.keyboard.release(key)
+  end
+
+  def move(x : Int32, y : Int32) : Nil
+    @nested.pointer.move_to(x, y)
+  end
+
+  def button(code : UInt16, down : Bool) : Nil
+    button = Button.new(code)
+    down ? @nested.pointer.press(button) : @nested.pointer.release(button)
+  end
+
+  def scroll(dy : Int32, dx : Int32) : Nil
+    @nested.pointer.wheel(dy, dx)
+  end
+
+  def touch_scroll(dy : Float64, dx : Float64) : Nil
+    @nested.pointer.scroll(dy, dx)
+  end
+
+  def touch_lift : Nil
+    @nested.pointer.scroll_end
+  end
+
+  def clipboard(primary : Bool) : Clipboard
+    primary ? @nested.primary_selection : @nested.clipboard
+  end
+
+  def close : Nil
+    @nested.close
+  ensure
+    @bus.close
+  end
+
+  private def command(view : View, command : String) : Nil
+    @nested.command("[con_id=#{view.id}] #{command}")
+  end
+end

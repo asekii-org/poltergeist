@@ -1,6 +1,7 @@
 require "./app"
 require "./case"
 require "./image"
+require "./device"
 require "./keymap"
 
 # :nodoc:
@@ -8,12 +9,10 @@ require "./keymap"
 # input, screenshots, the clipboard. Coordinates are logical pixels relative
 # to the window's client area; key and button codes are evdev codes.
 abstract class Poltergeist::Harness::Backend
+  include Device
+
   class Error < Exception
   end
-
-  BTN_LEFT   = 0x110_u16
-  BTN_RIGHT  = 0x111_u16
-  BTN_MIDDLE = 0x112_u16
 
   getter keymap : Keymap
 
@@ -80,16 +79,6 @@ abstract class Poltergeist::Harness::Backend
   # Returns the room docks and panels keep windows off on the window's
   # screen: `{top, right, bottom, left}` logical pixels.
   abstract def reserved : {Int32, Int32, Int32, Int32}
-  abstract def key(code : UInt16, down : Bool) : Nil
-  abstract def move(x : Int32, y : Int32) : Nil
-  abstract def button(code : UInt16, down : Bool) : Nil
-  # Scrolls *dy* wheel clicks down and *dx* right.
-  abstract def scroll(dy : Int32, dx : Int32) : Nil
-  # Moves two fingers on a touchpad *dy* pixels down and *dx* right,
-  # putting them down first.
-  abstract def touch_scroll(dy : Float64, dx : Float64) : Nil
-  # Lifts the fingers of `#touch_scroll`.
-  abstract def touch_lift : Nil
 
   # Shows *text* as an input method's preedit text in the focused field.
   def preedit(text : String) : Nil

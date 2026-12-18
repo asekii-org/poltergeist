@@ -45,9 +45,23 @@ module Poltergeist::Harness::Screenshot
     image.opaque!
   end
 
+  # Returns *area* of the desktop, in global logical coordinates, as shown
+  # and without the cursor.
+  def self.area(bus : DBus, area : Rect, timeout : Time::Span = 5.seconds) : Image
+    request(bus, "CaptureArea", "iiuu", [area.x, area.y, area.width.to_u32, area.height.to_u32] of DBus::Value,
+      false, timeout).opaque!
+  end
+
   # Returns the client area of the window with KWin internal id *handle*,
   # or its whole buffer with *shadow*, with premultiplied alpha.
   private def self.capture(bus : DBus, handle : String, shadow : Bool, timeout : Time::Span) : Image
+    request(bus, "CaptureWindow", "s", [handle] of DBus::Value, shadow, timeout)
+  end
+
+  # Calls the capture method *member* with *target*, of D-Bus *signature*,
+  # and returns the picture it sends through a pipe.
+  private def self.request(bus : DBus, member : String, signature : String, target : Array(DBus::Value),
+                           shadow : Bool, timeout : Time::Span) : Image
     options = {
       "include-decoration" => false.as(DBus::Value),
       "include-shadow"     => shadow.as(DBus::Value),
@@ -64,8 +78,8 @@ module Poltergeist::Harness::Screenshot
       reader.close
     end
     begin
-      reply = bus.call("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureWindow",
-        "sa{sv}h", [handle, options, DBus::UnixFd.new(writer.fd)] of DBus::Value, timeout)
+      reply = bus.call("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", member,
+        "#{signature}a{sv}h", target + [options, DBus::UnixFd.new(writer.fd)] of DBus::Value, timeout)
     rescue ex : DBus::Error
       writer.close
       raise Error.new("KWin refused the screenshot (run `#{File.basename(PROGRAM_NAME)} setup`?): #{ex.message}")

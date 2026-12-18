@@ -235,6 +235,12 @@ module Poltergeist
       @guard.stopped?
     end
 
+    # Returns the names of the session's devices that another program holds
+    # grabbed: their input goes where that program sends it.
+    def grabbed : Array(String)
+      @guard.grabbed
+    end
+
     def closed? : Bool
       @closed
     end

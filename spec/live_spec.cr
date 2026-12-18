@@ -79,7 +79,9 @@ describe Poltergeist::Live do
   it "types through a kernel keyboard" do
     live do |session|
       keyboard = session.keyboard
+      session.grabbed.should be_empty
       grab = Grab.new("poltergeist keyboard #{Process.pid}")
+      session.grabbed.should eq(["poltergeist keyboard #{Process.pid}"])
       keyboard.type("aB")
       grab.events.should eq([
         {KEY, 30_u16, 1}, {KEY, 30_u16, 0},
