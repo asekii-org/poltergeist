@@ -1,0 +1,9 @@
+#!/bin/sh
+# PreToolUse hook on session_open: the user confirms every live session, whatever
+# the permission mode, unless the `live` option says otherwise. The server itself
+# refuses live sessions when the option is off.
+[ "${CLAUDE_PLUGIN_OPTION_LIVE:-ask}" = ask ] || exit 0
+grep -Eq '"mode"[[:space:]]*:[[:space:]]*"live"' || exit 0
+cat <<'JSON'
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Claude wants to control your own desktop: it takes over the keyboard and pointer. Press Escape to stop it."}}
+JSON

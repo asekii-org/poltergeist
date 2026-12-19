@@ -420,6 +420,7 @@ poltergeist-mcp          # serve on stdio
 poltergeist-mcp check    # what works on this machine
 poltergeist-mcp setup    # let this executable take live screenshots
 poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
+poltergeist-mcp close SOCKET [SESSION]  # close one of them
 ```
 
 `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` and `POLTERGEIST_LAYOUT` set the
@@ -448,9 +449,12 @@ sent. A real Escape press stops it; another one opens only when the agent
 says the user agreed.
 
 A client's own interface can show the sessions: the tool `viewer`, hidden
-from the model, returns the path of a socket. `watch` copies a line of JSON
+from the model, returns the path of a socket, which `POLTERGEIST_SOCKET`
+sets. `watch` copies a line of JSON
 from it whenever something changed, with `sessions`, the pictured `session`,
 the `revision` of its picture and the `png` in base64.
+
+The [plugin](plugin/README.md) sets all of this up in Claude Code and Pi.
 
 Other programs can serve the same tools:
 `require "poltergeist/mcp"` and `Poltergeist::MCP.serve`.

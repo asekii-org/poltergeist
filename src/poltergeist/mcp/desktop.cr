@@ -47,6 +47,12 @@ abstract class Poltergeist::MCP::Desktop
   abstract def clipboard(primary : Bool) : Clipboard
   abstract def close : Nil
 
+  # Closes the session as the process ends, perhaps during a call that uses
+  # it.
+  def abandon : Nil
+    close
+  end
+
   # Returns the part of *rect* that is on the desktop; raises when none is.
   def clip(rect : Harness::Rect) : Harness::Rect
     all = area

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the MCP server that `setup` built; arguments go to it.
+. "$(dirname "$0")/paths"
+if [ ! -x "$server" ]; then
+  echo "poltergeist: $server is missing; run /poltergeist:setup, then /mcp to reconnect" >&2
+  exit 1
+fi
+exec "$server" "$@"

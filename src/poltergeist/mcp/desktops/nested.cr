@@ -140,6 +140,12 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     @bus.close
   end
 
+  def abandon : Nil
+    @nested.abandon
+  ensure
+    @bus.close
+  end
+
   private def command(view : View, command : String) : Nil
     @nested.command("[con_id=#{view.id}] #{command}")
   end

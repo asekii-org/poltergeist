@@ -1,0 +1,13 @@
+# Sourced by the scripts beside it.
+#
+# The server lives outside the plugin: KWin allows screenshots per executable
+# path, and the plugin's own path changes with every version.
+data="${XDG_DATA_HOME:-$HOME/.local/share}/poltergeist"
+server="$data/bin/poltergeist-mcp"
+
+# A sandbox with folders of its own, such as a plugin eval's, still finds the
+# server of the account.
+if [ ! -x "$server" ]; then
+  account="$(getent passwd "$(id -u)" | cut -d: -f6)/.local/share/poltergeist/bin/poltergeist-mcp"
+  if [ -x "$account" ]; then server="$account"; fi
+fi

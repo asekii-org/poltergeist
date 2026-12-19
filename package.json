@@ -1,0 +1,26 @@
+{
+  "name": "poltergeist",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Runs, sees and drives Linux GUI programs: a headless Wayland session of the agent's own, or the running KDE Plasma desktop",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./plugin/pi/extensions/index.ts"
+    ],
+    "skills": [
+      "./plugin/skills/poltergeist"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "scripts": {
+    "test": "bun test plugin/pi/tests && claude plugin test plugin"
+  }
+}

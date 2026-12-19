@@ -1,0 +1,53 @@
+#!/bin/sh
+# Builds the MCP server from the poltergeist shard and shows what works.
+#
+#   setup        build it
+#   setup live   build it and let it take screenshots of the running desktop
+#
+# Builds the checkout in POLTERGEIST_SOURCE, else the one this plugin is in,
+# else ~/.asekii-org/poltergeist, else a clone of its own.
+set -eu
+. "$(dirname "$0")/paths"
+
+case "${1:-}" in
+  "" | live) ;;
+  *) echo "usage: setup [live]" >&2; exit 2 ;;
+esac
+
+for tool in crystal shards; do
+  command -v "$tool" >/dev/null || { echo "poltergeist: $tool is not installed" >&2; exit 1; }
+done
+
+source="${POLTERGEIST_SOURCE:-$(cd "$(dirname "$0")/../.." && pwd)}"
+if [ -n "${POLTERGEIST_SOURCE:-}" ] && [ ! -f "$source/shard.yml" ]; then
+  echo "poltergeist: no shard in POLTERGEIST_SOURCE=$source" >&2
+  exit 1
+fi
+# an installed plugin is a copy without the shard around it
+[ -f "$source/src/poltergeist.cr" ] || source="$HOME/.asekii-org/poltergeist"
+if [ ! -f "$source/shard.yml" ]; then
+  source="$data/source"
+  if [ -d "$source/.git" ]; then
+    git -C "$source" pull --ff-only --quiet
+  else
+    git clone --quiet --depth 1 https://github.com/asekii-org/poltergeist.git "$source"
+  fi
+fi
+if [ ! -f "$source/src/poltergeist/mcp/main.cr" ]; then
+  echo "poltergeist: $source has no MCP server; it needs a newer poltergeist" >&2
+  exit 1
+fi
+
+server="$data/bin/poltergeist-mcp"
+mkdir -p "$data/bin"
+cd "$source"
+shards check >/dev/null 2>&1 || shards install
+# a running server keeps the old file
+crystal build --release src/poltergeist/mcp/main.cr -o "$server.new"
+mv "$server.new" "$server"
+echo "built $server ($("$server" version)) from $source"
+
+if [ "${1:-}" = live ]; then
+  "$server" setup
+fi
+"$server" check

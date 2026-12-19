@@ -1,0 +1,69 @@
+{
+  "name": "poltergeist",
+  "version": "0.5.0",
+  "description": "Runs, sees and drives Linux GUI programs: a headless Wayland session of the agent's own, or the running KDE Plasma desktop",
+  "author": {
+    "name": "Robin Geelen"
+  },
+  "homepage": "https://github.com/asekii-org/poltergeist",
+  "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.352"
+  },
+  "network": {
+    "hosts": []
+  },
+  "commands": "./claude/commands/",
+  "skills": "./skills/",
+  "hooks": "./claude/hooks/hooks.json",
+  "types": "./claude/types/index.d.ts",
+  "mcpServers": {
+    "poltergeist": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/tools/serve",
+      "env": {
+        "POLTERGEIST_WIDTH": "${user_config.width}",
+        "POLTERGEIST_HEIGHT": "${user_config.height}",
+        "POLTERGEIST_LAYOUT": "${user_config.layout}",
+        "POLTERGEIST_LIVE": "${user_config.live}"
+      }
+    }
+  },
+  "userConfig": {
+    "live": {
+      "type": "string",
+      "title": "Control of your own desktop",
+      "description": "ask: confirm each time Claude wants to control the running desktop. allow: leave it to the permission rules. off: never.",
+      "options": ["ask", "allow", "off"],
+      "default": "ask"
+    },
+    "view": {
+      "type": "string",
+      "title": "Live view",
+      "description": "auto: open a pane that shows the session when Claude opens one. manual: only on /poltergeist:view.",
+      "options": ["auto", "manual"],
+      "default": "auto"
+    },
+    "width": {
+      "type": "number",
+      "title": "Session width",
+      "description": "Width of a headless session in pixels, unless Claude picks one.",
+      "default": 1280,
+      "min": 320,
+      "max": 8192
+    },
+    "height": {
+      "type": "number",
+      "title": "Session height",
+      "description": "Height of a headless session in pixels, unless Claude picks one.",
+      "default": 800,
+      "min": 240,
+      "max": 8192
+    },
+    "layout": {
+      "type": "string",
+      "title": "Keyboard layout",
+      "description": "xkb layout of a headless session, such as us, be or fr, unless Claude picks one.",
+      "default": "us"
+    }
+  }
+}

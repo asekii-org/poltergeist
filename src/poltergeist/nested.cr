@@ -249,7 +249,10 @@ module Poltergeist
     end
 
     # Returns a picture of the output as it is now.
+    #
+    # Raises `Error` when the session is closed.
     def screenshot(timeout : Time::Span = 2.seconds) : Screenshot
+      raise Error.new("the session is closed") if @closed
       (@screencopy ||= Screencopy.new(@client)).take(timeout)
     end
 
@@ -301,6 +304,15 @@ module Poltergeist
       end
       @agent.try &.close
       @client.close
+      @closed = true
+      Nested.stop(@process, @dir)
+    end
+
+    # :nodoc:
+    # Stops the compositor as the process ends, leaving the connection to it
+    # alone: another fiber may be in the middle of using it, and gets errors.
+    def abandon : Nil
+      return if @closed
       @closed = true
       Nested.stop(@process, @dir)
     end

@@ -159,7 +159,7 @@ opened afterwards land in the session. For child processes pass
 ## MCP server (agents driving GUIs)
 
 - `src/poltergeist/mcp/main.cr` builds `poltergeist-mcp` (stdio; `check`,
-  `setup`, `watch`, `version`); `require "poltergeist/mcp"` +
+  `setup`, `watch`, `close`, `version`); `require "poltergeist/mcp"` +
   `Poltergeist::MCP.serve(input, output)` embeds it. Not loaded by
   `require "poltergeist"`. Tools: README.md "MCP server".
 - Everything under `Poltergeist::MCP` but `serve` is `:nodoc:`. Tools are
@@ -172,6 +172,7 @@ opened afterwards land in the session. For child processes pass
   calls. `mcp/viewer.cr` streams sessions to a client's interface.
 - When the process ends, `Sessions#abandon` kills programs at once: clients
   send SIGKILL about 0.5 s after the first signal.
+- `plugin/` is the Claude Code and Pi plugin around it: plugin/AGENTS.md.
 - Nothing may print to stdout while serving: it carries the protocol.
 - Live screenshots need `poltergeist-mcp setup` once per executable path.
 - `spec/mcp` covers nested sessions. Check live window handling without

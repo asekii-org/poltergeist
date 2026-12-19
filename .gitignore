@@ -2,6 +2,8 @@
 /lib/
 /bin/
 /.shards/
+/plugin/.claude-plugin/types/
+/plugin/evals/results/
 /shard.override.yml
 *.dwarf
 

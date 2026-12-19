@@ -17,6 +17,12 @@ module Poltergeist::MCP::Settings
     ENV["POLTERGEIST_LIVE"]? != "off"
   end
 
+  # Returns where a client's interface expects the stream of `Viewer`; nil
+  # when it asks the tool `viewer` instead.
+  def self.socket : String?
+    ENV["POLTERGEIST_SOCKET"]?.presence
+  end
+
   private def self.number(name : String, default : Int32) : Int32
     ENV[name]?.try(&.to_f?).try(&.to_i) || default
   end

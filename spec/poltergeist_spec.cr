@@ -46,6 +46,8 @@ describe "Poltergeist::Nested session" do
       types.should contain "keyboard"
       types.should contain "pointer"
       session.closed?.should be_false
+      session.close
+      expect_raises(Poltergeist::Error, "the session is closed") { session.screenshot }
     end
     File.exists?(dir).should be_false
   end
