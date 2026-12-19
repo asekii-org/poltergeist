@@ -16,9 +16,9 @@ module Poltergeist::MCP::Tools
                              "of its own, with its own keyboard, pointer, clipboard and D-Bus session bus. Mode live is the user's real KDE Plasma " \
                              "desktop: only when they ask for it; they stop it with Escape.", <<-JSON) do |sessions, args, reply|
       {"mode": {"type": "string", "enum": ["nested", "live"], "default": "nested"},
-       "width": {"type": "integer", "default": 1280, "description": "Nested: output width in pixels."},
-       "height": {"type": "integer", "default": 800, "description": "Nested: output height in pixels."},
-       "layout": {"type": "string", "default": "us", "description": "Nested: xkb keyboard layout, such as us, de or fr."},
+       "width": {"type": "integer", "description": "Nested: output width in pixels; the user's setting, else 1280."},
+       "height": {"type": "integer", "description": "Nested: output height in pixels; the user's setting, else 800."},
+       "layout": {"type": "string", "description": "Nested: xkb keyboard layout, such as us, de or fr; the user's setting, else us."},
        "variant": {"type": "string", "description": "Nested: xkb layout variant."},
        "visible": {"type": "boolean", "default": false, "description": "Nested: show it as a window so the user can watch."},
        "cursor": {"type": "boolean", "default": true, "description": "Nested: show the pointer in screenshots."},
@@ -27,10 +27,11 @@ module Poltergeist::MCP::Tools
       session = if args.choice("mode", {"nested", "live"}, "nested") == "live"
                   sessions.open_live(args.bool("resume"))
                 else
-                  width = args.int?("width") || 1280
-                  height = args.int?("height") || 800
+                  default_width, default_height = Settings.size
+                  width = args.int?("width") || default_width
+                  height = args.int?("height") || default_height
                   args.fail("width and height must be 1 to 8192") unless width.in?(1..8192) && height.in?(1..8192)
-                  sessions.open_nested(width, height, args.string?("layout") || "us", args.string?("variant") || "",
+                  sessions.open_nested(width, height, args.string?("layout") || Settings.layout, args.string?("variant") || "",
                     args.bool("visible"), args.bool("cursor", true))
                 end
       reply.text("#{session.id}: #{session.desktop.describe}")

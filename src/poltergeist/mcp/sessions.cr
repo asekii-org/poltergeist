@@ -1,7 +1,9 @@
 require "file_utils"
 require "./desktops/*"
 require "./program"
+require "./settings"
 require "./shots"
+require "./viewer"
 
 # :nodoc:
 # One open desktop with the programs started on it.
@@ -10,6 +12,8 @@ class Poltergeist::MCP::Session
   getter desktop : Desktop
   getter input : Harness::Input
   getter programs = [] of Program
+  # The picture the agent saw last.
+  property seen : Harness::Image?
 
   def initialize(@id : String, @desktop : Desktop, @dir : String)
     @input = Harness::Input.new(@desktop)
@@ -51,6 +55,14 @@ class Poltergeist::MCP::Session
     @desktop.close
     FileUtils.rm_rf(@dir)
   end
+
+  # Closes the session without giving its programs time to end.
+  def abandon : Nil
+    @programs.each(&.kill)
+    @desktop.close
+  ensure
+    FileUtils.rm_rf(@dir)
+  end
 end
 
 # :nodoc:
@@ -60,9 +72,12 @@ class Poltergeist::MCP::Sessions
   getter all = [] of Session
 
   @count = 0
-  @dir : String = File.tempname("poltergeist-mcp")
+  # The directory of everything the sessions write.
+  getter dir : String = File.tempname("poltergeist-mcp")
+  @viewer : Viewer?
   # True from a stop by the user until the agent may go on.
   @stopped = false
+  @abandoned = false
 
   def open_nested(*args) : Session
     add("nested", Desktops::Nested.new(*args))
@@ -71,6 +86,7 @@ class Poltergeist::MCP::Sessions
   # Opens the running desktop; after the user stopped a live session only
   # with *resume*.
   def open_live(resume : Bool) : Session
+    raise Failure.new("the user turned live sessions off in the settings") unless Settings.live?
     if live = @all.find(&.desktop.is_a?(Desktops::Live))
       raise Failure.new("session #{live.id} already has the live desktop") unless stopped?(live)
       close(live)
@@ -79,6 +95,14 @@ class Poltergeist::MCP::Sessions
       raise Failure.new("the user stopped the live session with Escape; ask them, then pass resume: true")
     end
     add("live", Desktops::Live.new).tap { @stopped = false }
+  end
+
+  # Returns the stream for the client's interface, opened on first use.
+  def viewer : Viewer
+    @viewer ||= begin
+      make_dir
+      Viewer.new(self)
+    end
   end
 
   # Returns the session *id*, the only open one when nil.
@@ -100,20 +124,31 @@ class Poltergeist::MCP::Sessions
     session.close
   end
 
-  # Closes every session.
-  def close : Nil
+  # Closes every session at once, as the process ends; returns false when
+  # that is already under way.
+  def abandon : Bool
+    return false if @abandoned
+    @abandoned = true
     @all.dup.each do |session|
-      close(session)
+      session.abandon
     rescue ex
       STDERR.puts "closing #{session.id}: #{ex.message}"
     end
+    @viewer.try(&.close)
     FileUtils.rm_rf(@dir)
+    true
   end
 
   private def add(kind : String, desktop : Desktop) : Session
     @count += 1
     id = "#{kind}-#{@count}"
+    make_dir
     Session.new(id, desktop, File.join(@dir, id)).tap { |session| @all << session }
+  end
+
+  # Other users may not read the logs or the pictures.
+  private def make_dir : Nil
+    Dir.mkdir_p(@dir, 0o700)
   end
 
   private def stopped?(session : Session) : Bool

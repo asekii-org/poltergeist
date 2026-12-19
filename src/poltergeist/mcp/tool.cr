@@ -10,16 +10,18 @@ module Poltergeist::MCP
   # One tool: its declaration and what it does.
   #
   # *properties* are the JSON schemas of its arguments; *reads* marks a tool
-  # that changes nothing.
+  # that changes nothing. *app* keeps a tool from the model: the client's own
+  # interface calls it, and it is answered at once, even during another call.
   class Tool
     alias Handler = Proc(Sessions, Args, Reply, Nil)
 
     getter name : String
+    getter? app : Bool
 
     @properties : JSON::Any
 
     def initialize(@name : String, @description : String, properties : String, @required : Array(String) = [] of String,
-                   *, @reads : Bool = false, @destroys : Bool = false, &@handler : Handler)
+                   *, @reads : Bool = false, @destroys : Bool = false, @app : Bool = false, &@handler : Handler)
       @properties = JSON.parse(properties)
     end
 
@@ -47,6 +49,7 @@ module Poltergeist::MCP
             json.field "openWorldHint", false
           end
         end
+        json.field("_meta", {ui: {visibility: ["app"]}}) if @app
       end
     end
   end

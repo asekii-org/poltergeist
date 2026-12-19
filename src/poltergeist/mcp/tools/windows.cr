@@ -34,10 +34,8 @@ module Poltergeist::MCP::Tools
       raise Failure.new("path must be absolute") unless Path[path].absolute?
       image.write(path)
     end
-    factor = max_size / Math.max(image.width, image.height)
-    if factor < 1
-      image = image.shrink(Math.max((image.width * factor).round.to_i, 1), Math.max((image.height * factor).round.to_i, 1))
-    end
+    image = image.fit(max_size)
+    session.seen = image
     shot = shots.add(session.id, area, image.width, image.height)
     png = IO::Memory.new
     image.write(png)

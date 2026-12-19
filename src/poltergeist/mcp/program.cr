@@ -54,6 +54,11 @@ class Poltergeist::MCP::Program
     end
   end
 
+  # Kills the program without giving it time to end.
+  def kill : Nil
+    signal(Signal::KILL)
+  end
+
   protected def signal(signal : Signal) : Nil
     @process.signal(signal) if running?
   rescue RuntimeError

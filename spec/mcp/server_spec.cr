@@ -189,4 +189,38 @@ describe Poltergeist::MCP::Server do
     nested { |client| pid = terminal(client, "sleep 60") }
     Process.exists?(pid.to_i64).should be_false
   end
+
+  it "streams a session to the client's interface during another call" do
+    nested(width: 400, height: 300) do |client|
+      tools = client.request("tools/list")["result"]["tools"].as_a
+      tools.select(&.["_meta"]?).map(&.["name"].as_s).should eq(["viewer"])
+      client.send({jsonrpc: "2.0", id: "slow", method: "tools/call",
+                   params: {name: "wait", arguments: {window: "foot", timeout: 60}}}.to_json)
+      path = client.call("viewer").text
+      File.info(File.dirname(path)).permissions.value.should eq(0o700)
+      UNIXSocket.open(path) do |viewer|
+        viewer.puts("nested-1")
+        first = JSON.parse(viewer.gets || "")
+        first["session"].should eq("nested-1")
+        first["sessions"][0]["windows"].as_a.should be_empty
+        Poltergeist::Harness::Image.read(IO::Memory.new(Base64.decode(first["png"].as_s))).width.should eq(400)
+        client.send({jsonrpc: "2.0", method: "notifications/cancelled", params: {requestId: "slow"}}.to_json)
+        terminal(client, "sleep 60")
+        later = JSON.parse(viewer.gets || "")
+        later["revision"].should_not eq(first["revision"])
+      end
+    end
+  end
+
+  it "takes its defaults from the environment" do
+    ENV["POLTERGEIST_WIDTH"] = "640"
+    ENV["POLTERGEIST_LAYOUT"] = "de"
+    ENV["POLTERGEIST_LIVE"] = "off"
+    nested do |client|
+      client.call("status").text.should contain("640x800 at scale 1.0, layout de")
+      client.call("session_open", mode: "live").text.should contain("turned live sessions off")
+    end
+  ensure
+    {"WIDTH", "LAYOUT", "LIVE"}.each { |name| ENV.delete("POLTERGEIST_#{name}") }
+  end
 end

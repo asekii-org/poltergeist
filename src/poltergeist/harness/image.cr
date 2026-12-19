@@ -99,6 +99,14 @@ class Poltergeist::Harness::Image
     dst
   end
 
+  # Returns the image shrunk so that no edge is longer than *size*, itself
+  # when it already fits.
+  def fit(size : Int32) : Image
+    factor = size / Math.max(width, height)
+    return self unless factor < 1
+    shrink(Math.max((width * factor).round.to_i, 1), Math.max((height * factor).round.to_i, 1))
+  end
+
   # Composites *top*, premultiplied like this image, over it with its
   # top left corner at *x*, *y*; the part outside is dropped.
   def over(top : Image, x : Int32, y : Int32) : self

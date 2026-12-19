@@ -13,7 +13,7 @@ require "./tools/*"
 class Poltergeist::MCP::Server
   PROTOCOL = "2025-06-18"
 
-  TOOLS = Tools::SESSIONS + Tools::PROGRAMS + Tools::WINDOWS + Tools::INPUT + Tools::CLIPBOARD
+  TOOLS = Tools::SESSIONS + Tools::PROGRAMS + Tools::WINDOWS + Tools::INPUT + Tools::CLIPBOARD + Tools::APP
 
   private record Call, id : JSON::Any, name : String, args : Hash(String, JSON::Any), reply : Reply
 
@@ -28,11 +28,9 @@ class Poltergeist::MCP::Server
   # Serves the messages of *input* until it ends or the process is asked to
   # terminate, then closes every session.
   def run(input : IO) : Nil
+    # a client may kill the process half a second after the first signal
     {Signal::INT, Signal::TERM, Signal::HUP}.each do |signal|
-      signal.trap do
-        @sessions.close
-        exit
-      end
+      signal.trap { exit if @sessions.abandon }
     end
     # a client that went away must not kill the process before it cleans up
     Signal::PIPE.ignore
@@ -42,7 +40,7 @@ class Poltergeist::MCP::Server
     end
   rescue IO::Error
   ensure
-    @sessions.close
+    @sessions.abandon
   end
 
   private def receive(line : String) : Nil
@@ -59,9 +57,14 @@ class Poltergeist::MCP::Server
     when "ping"       then result(id) { |json| json.object { } }
     when "tools/list" then result(id) { |json| json.object { json.field "tools", TOOLS } }
     when "tools/call"
-      reply = @pending[id] = Reply.new
-      @calls.send(Call.new(id, params["name"]?.try(&.as_s?) || "",
-        params["arguments"]?.try(&.as_h?) || {} of String => JSON::Any, reply))
+      call = Call.new(id, params["name"]?.try(&.as_s?) || "",
+        params["arguments"]?.try(&.as_h?) || {} of String => JSON::Any, Reply.new)
+      @pending[id] = call.reply
+      if TOOLS.any? { |tool| tool.name == call.name && tool.app? }
+        spawn { answer(call) }
+      else
+        @calls.send(call)
+      end
     else error(id, -32601, "method not found: #{method}")
     end
   rescue ex : JSON::ParseException
@@ -88,11 +91,14 @@ class Poltergeist::MCP::Server
 
   private def work : Nil
     while call = @calls.receive?
-      failed = perform(call)
-      @pending.delete(call.id)
-      next if call.reply.cancelled?
-      result(call.id) { |json| call.reply.to_json(json, failed) }
+      answer(call)
     end
+  end
+
+  private def answer(call : Call) : Nil
+    failed = perform(call)
+    @pending.delete(call.id)
+    result(call.id) { |json| call.reply.to_json(json, failed) } unless call.reply.cancelled?
   end
 
   # Runs *call*; returns whether it failed.

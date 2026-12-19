@@ -419,7 +419,11 @@ crystal build --release src/poltergeist/mcp/main.cr -o poltergeist-mcp
 poltergeist-mcp          # serve on stdio
 poltergeist-mcp check    # what works on this machine
 poltergeist-mcp setup    # let this executable take live screenshots
+poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
 ```
+
+`POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` and `POLTERGEIST_LAYOUT` set the
+defaults of nested sessions; `POLTERGEIST_LIVE=off` refuses live ones.
 
 | Tool                                       | Does                                                                                        |
 |--------------------------------------------|---------------------------------------------------------------------------------------------|
@@ -442,6 +446,11 @@ In a live session keys go only to the window the agent names and its
 dialogs, and a button is pressed only once the pointer is where it was
 sent. A real Escape press stops it; another one opens only when the agent
 says the user agreed.
+
+A client's own interface can show the sessions: the tool `viewer`, hidden
+from the model, returns the path of a socket. `watch` copies a line of JSON
+from it whenever something changed, with `sessions`, the pictured `session`,
+the `revision` of its picture and the `png` in base64.
 
 Other programs can serve the same tools:
 `require "poltergeist/mcp"` and `Poltergeist::MCP.serve`.
