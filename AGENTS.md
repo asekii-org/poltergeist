@@ -79,10 +79,13 @@ opened afterwards land in the session. For child processes pass
   that re-emits it, or sends it to another machine) prints once to stderr
   `note: another program grabbed NAME; its input goes where that program
   sends it`. Input continues; where it lands is up to that program.
-- Such a tool grabs a new keyboard a moment later (sshbridge: within
-  2 s); keys sent before may be lost or lose their modifiers. `grab_wait`
-  makes a new keyboard wait up to that long for a grab, ending early once
-  it happens; harness mode `kde` makes its keyboard first, waiting 3 s.
+- Such a tool grabs a new keyboard a moment later; keys sent before may be
+  lost or lose their modifiers. `grab_wait` makes a new keyboard wait up to
+  that long for a grab, ending early once it happens. sshbridge ignores
+  devices named `poltergeist …` (`input.ignore`; 0.6.2 and older grab them
+  within 2 s), so the harness and the MCP server do not wait.
+- `StopWatch` looks for new keyboards every 0.5 s. A keyboard whose input a
+  sharing tool sends to another machine cannot stop a session here.
 - Motion, the wheel or a press right after a button release waits 40 ms:
   libinput delays the release by its debounce window but not motion or
   the wheel.
@@ -174,6 +177,8 @@ opened afterwards land in the session. For child processes pass
   send SIGKILL about 0.5 s after the first signal.
 - `plugin/` is the Claude Code and Pi plugin around it: plugin/AGENTS.md.
 - Nothing may print to stdout while serving: it carries the protocol.
+- Live input is refused while `org.freedesktop.ScreenSaver` `GetActive` is
+  true: KWin still lists the windows then, but keys reach the lock screen.
 - Live screenshots need `poltergeist-mcp setup` once per executable path.
 - `spec/mcp` covers nested sessions. Check live window handling without
   touching the desktop on `kwin_wayland --virtual` in a `dbus-run-session`

@@ -109,7 +109,7 @@ module Poltergeist
       @guard = Guard.new(pace)
       if key = stop
         guard = @guard
-        @watch = StopWatch.new(key, StopWatch.keyboards(key)) { guard.stop }
+        @watch = StopWatch.new(key) { guard.stop }
       end
     end
 

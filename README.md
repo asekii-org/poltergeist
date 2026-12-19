@@ -195,7 +195,11 @@ end
 - Such a tool grabs a new keyboard a moment after it appears, and keys
   sent meanwhile may go astray. `grab_wait` (zero by default) makes a new
   keyboard wait up to that long for the grab, ending early once it
-  happens. Mode `kde` waits 3 s, once per run.
+  happens. sshbridge leaves these devices alone from the version with
+  `input.ignore` on, also while your own input is on another machine.
+- The stop key also works on keyboards that appear during the session. While
+  an input sharing tool sends your keyboard to another machine, it does not
+  reach this one: bring your input back first.
 - A move, the wheel or a press right after a button release waits out
   libinput's debounce window (40 ms), which holds the release back but
   not motion or the wheel.
@@ -445,8 +449,8 @@ to its copy on the desktop.
 
 In a live session keys go only to the window the agent names and its
 dialogs, and a button is pressed only once the pointer is where it was
-sent. A real Escape press stops it; another one opens only when the agent
-says the user agreed.
+sent; on a locked screen nothing is sent. A real Escape press stops the
+session; another one opens only when the agent says the user agreed.
 
 A client's own interface can show the sessions: the tool `viewer`, hidden
 from the model, returns the path of a socket, which `POLTERGEIST_SOCKET`

@@ -6,11 +6,9 @@ require "../desktop"
 #
 # Every key press first makes sure the window the agent named, or a dialog
 # of it, has the keyboard focus, and every button press that the pointer is
-# where it was sent: neither reaches a place the agent did not mean.
+# where it was sent: neither reaches a place the agent did not mean. Nothing
+# is sent while the screen is locked, as it would go to the lock screen.
 class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
-  # How long a new keyboard waits for a program that grabs every keyboard.
-  private GRAB_WAIT = 3.seconds
-
   getter keymap : Harness::Keymap
 
   @bus : Harness::DBus
@@ -32,7 +30,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     end
     @keymap, @live = begin
       @kwin.watch
-      {Harness::Keymap.kde(Live.group(@bus)), Poltergeist::Live.new(grab_wait: GRAB_WAIT)}
+      {Harness::Keymap.kde(Live.group(@bus)), Poltergeist::Live.new}
     rescue ex
       @kwin.cleanup
       @bus.close
@@ -81,6 +79,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   end
 
   def live(feature : String) : Poltergeist::Live
+    check_unlocked
     @live
   end
 
@@ -98,6 +97,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   end
 
   def focus(view : View) : Nil
+    check_unlocked
     deadline = Time.instant + 1.second
     @kwin.on_window(view.id, "w.minimized = false; workspace.activeWindow = w;")
     # a dialog of the window may keep the focus
@@ -152,6 +152,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   def key(code : UInt16, down : Bool) : Nil
     key = Key.new(code)
     return @live.keyboard.release(key) unless down
+    check_unlocked
     target = @target || raise Failure.new("no window was named for keys")
     unless accepts?(target, @kwin.active_id)
       raise Failure.new("stopped typing: #{holder} took the keyboard focus from #{target.title.inspect}")
@@ -222,8 +223,20 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     "#{window.app_id.presence || "a window"} #{window.caption.inspect}"
   end
 
+  # Raises while the screen is locked.
+  private def check_unlocked : Nil
+    locked = begin
+      @bus.call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive").body.first?
+    rescue Harness::DBus::Error
+      # nothing here locks the screen
+      false
+    end
+    raise Failure.new("the screen is locked; only the user can unlock it") if locked == true
+  end
+
   # Waits until the cursor is where the pointer was sent.
   private def check_pointer : Nil
+    check_unlocked
     x, y = @pointed || raise Failure.new("give x and y first: the pointer is wherever the user left it")
     deadline = Time.instant + 500.milliseconds
     loop do

@@ -1,6 +1,6 @@
 {
   "name": "poltergeist",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Runs, sees and drives Linux GUI programs: a headless Wayland session of the agent's own, or the running KDE Plasma desktop",
   "author": {
     "name": "Robin Geelen"
