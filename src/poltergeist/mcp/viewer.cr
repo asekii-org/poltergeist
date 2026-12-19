@@ -9,8 +9,9 @@ require "./sessions"
 # socket beside the protocol: a client runs its hooks on every tool call, so
 # polling a tool would run them all the time.
 #
-# A viewer sends the id of the session to picture, or an empty line for the
-# newest, and gets a line of JSON now and whenever something changed.
+# A viewer sends one line. `watch ID`, without an id for the newest session,
+# gets a line of JSON now and whenever something changed; `close ID` closes a
+# session and gets what `session_close` says.
 class Poltergeist::MCP::Viewer
   # How often to look.
   private PERIOD = 500.milliseconds
@@ -19,8 +20,8 @@ class Poltergeist::MCP::Viewer
 
   getter path : String
 
-  def initialize(@sessions : Sessions)
-    @path = File.join(@sessions.dir, "view.sock")
+  # Listens on *path*; *close* runs the tool `session_close` for an id.
+  def initialize(@sessions : Sessions, @path : String, @close : String -> String)
     @server = UNIXServer.new(@path)
     spawn do
       while client = @server.accept?
@@ -33,23 +34,34 @@ class Poltergeist::MCP::Viewer
     @server.close
   end
 
-  # Copies what the viewer at *path* says about *session* to *output* until
-  # it ends.
-  def self.watch(path : String, session : String, output : IO) : Nil
-    UNIXSocket.open(path) do |socket|
-      socket.puts(session)
+  # Sends *request* to the server at *path* and copies its lines to *output*
+  # until it ends.
+  def self.ask(path : String, request : String, output : IO) : Nil
+    socket = begin
+      UNIXSocket.new(path)
+    rescue ex : IO::Error
+      raise Failure.new("no server at #{path}: #{ex.message}")
+    end
+    begin
+      socket.puts(request)
       while line = socket.gets
         output.puts(line)
         output.flush
       end
+    rescue IO::Error
+      # the server or the reader is gone
+    ensure
+      socket.close
     end
-  rescue IO::Error
-    # the server or the reader is gone
   end
 
   private def serve(client : UNIXSocket) : Nil
     spawn do
-      id = client.gets || ""
+      verb, _, id = (client.gets || "").partition(' ')
+      if verb == "close"
+        client.puts(@close.call(id))
+        next
+      end
       last = nil
       loop do
         line = describe(id)
@@ -65,25 +77,24 @@ class Poltergeist::MCP::Viewer
 
   private def describe(id : String) : String
     chosen = @sessions.all.find { |session| session.id == id } || @sessions.all.last?
-    image = chosen.try { |session| glance(session) }
+    image = chosen.try { |session| session.peek { |desktop| glance(session, desktop) } }
     JSON.build do |json|
       json.object do
-        json.field("sessions") { json.array { @sessions.all.each { |session| outline(session, json) } } }
+        json.field("sessions") { json.array { @sessions.all.each { |session| session.peek { |desktop| outline(session, desktop, json) } } } }
         json.field "session", chosen.try(&.id)
         json.field "revision", image && "#{image.width}x#{image.height}-#{Digest::CRC32.checksum(image.pixels)}"
         json.field "png", image && encode(image)
       end
     end
-  rescue ex : Error | Failure | Harness::Image::Error
-    # the session closes in between
+  rescue ex : Error | Failure | Harness::Image::Error | IO::Error
+    # the compositor is gone
     {sessions: [] of String, session: nil, revision: nil, png: nil}.to_json
   end
 
   # Returns what *session* shows: a nested one as it is now, the live
   # desktop as the agent saw it last. The user sees their own desktop, and
   # nothing but the agent's calls may talk to KWin.
-  private def glance(session : Session) : Harness::Image?
-    desktop = session.desktop
+  private def glance(session : Session, desktop : Desktop) : Harness::Image?
     image = desktop.is_a?(Desktops::Nested) ? desktop.shot(desktop.area) : session.seen
     image.try(&.fit(MAX_SIZE))
   end
@@ -100,8 +111,7 @@ class Poltergeist::MCP::Viewer
     Base64.strict_encode(png.to_slice).tap { |text| @encoded = {image, text} }
   end
 
-  private def outline(session : Session, json : JSON::Builder) : Nil
-    desktop = session.desktop
+  private def outline(session : Session, desktop : Desktop, json : JSON::Builder) : Nil
     nested = desktop.is_a?(Desktops::Nested)
     json.object do
       json.field "id", session.id

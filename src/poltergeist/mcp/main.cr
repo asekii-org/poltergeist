@@ -6,6 +6,8 @@ USAGE = <<-TEXT
          poltergeist-mcp check    show what works on this machine
          poltergeist-mcp watch SOCKET [SESSION]
                                   stream what a running server's sessions show
+         poltergeist-mcp close SOCKET [SESSION]
+                                  close one of its sessions
          poltergeist-mcp version  show the version
   TEXT
 
@@ -17,9 +19,13 @@ when "setup"
   puts "wrote #{Poltergeist::Harness::Setup.install(executable)} for #{executable}"
 when "check"
   puts Poltergeist::MCP::Machine.report
-when "watch"
+when "watch", "close"
   path = ARGV[1]? || abort USAGE
-  Poltergeist::MCP::Viewer.watch(path, ARGV[2]? || "", STDOUT)
+  begin
+    Poltergeist::MCP::Viewer.ask(path, "#{ARGV[0]} #{ARGV[2]?}", STDOUT)
+  rescue ex : Poltergeist::MCP::Failure
+    abort ex.message
+  end
 when "version"
   puts Poltergeist::VERSION
 when "help", "-h", "--help"

@@ -195,6 +195,11 @@ module Poltergeist::MCP
       end
     end
 
+    # Writes the texts, without the pictures.
+    def to_s(io : IO) : Nil
+      @parts.select(String).join(io, '\n')
+    end
+
     def to_json(json : JSON::Builder, failed : Bool) : Nil
       json.object do
         json.field "content" do

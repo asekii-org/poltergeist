@@ -1,0 +1,17 @@
+{
+  "modules": ["./register.tsx"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_poltergeist_poltergeist__session_open",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/tools/guard\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -199,7 +199,7 @@ describe Poltergeist::MCP::Server do
       path = client.call("viewer").text
       File.info(File.dirname(path)).permissions.value.should eq(0o700)
       UNIXSocket.open(path) do |viewer|
-        viewer.puts("nested-1")
+        viewer.puts("watch nested-1")
         first = JSON.parse(viewer.gets || "")
         first["session"].should eq("nested-1")
         first["sessions"][0]["windows"].as_a.should be_empty
@@ -209,7 +209,42 @@ describe Poltergeist::MCP::Server do
         later = JSON.parse(viewer.gets || "")
         later["revision"].should_not eq(first["revision"])
       end
+      answer = IO::Memory.new
+      Poltergeist::MCP::Viewer.ask(path, "close nested-1", answer)
+      answer.to_s.should eq("closed nested-1\n")
+      client.call("windows").text.should contain("no session is open")
     end
+  end
+
+  it "survives sessions closing while they are watched" do
+    nested(width: 400, height: 300) do |client|
+      path = client.call("viewer").text
+      viewers = Array.new(4) { UNIXSocket.new(path).tap(&.puts("watch")) }
+      viewers.each { |viewer| spawn { viewer.gets_to_end rescue nil } }
+      10.times do |i|
+        client.call("session_close").text.should start_with("closed")
+        # land the next close at another moment of the viewers' looks
+        sleep (i * 7).milliseconds
+        client.call("session_open", width: 400, height: 300).failed.should be_false
+        sleep (500 - i * 3).milliseconds if i.odd?
+      end
+    end
+    # the server ended with the viewers still connected
+    sleep 600.milliseconds
+  end
+
+  it "listens where the client's interface expects it" do
+    path = File.tempname("poltergeist", ".sock")
+    ENV["POLTERGEIST_SOCKET"] = path
+    nested do
+      UNIXSocket.open(path) do |viewer|
+        viewer.puts("watch")
+        JSON.parse(viewer.gets || "")["session"].should eq("nested-1")
+      end
+    end
+    File.exists?(path).should be_false
+  ensure
+    ENV.delete("POLTERGEIST_SOCKET")
   end
 
   it "takes its defaults from the environment" do

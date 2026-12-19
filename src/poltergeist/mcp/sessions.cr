@@ -15,6 +15,10 @@ class Poltergeist::MCP::Session
   # The picture the agent saw last.
   property seen : Harness::Image?
 
+  # Held while the desktop is looked at or closed beside the tool calls.
+  @lock = Mutex.new
+  @closed = false
+
   def initialize(@id : String, @desktop : Desktop, @dir : String)
     @input = Harness::Input.new(@desktop)
     Dir.mkdir_p(@dir)
@@ -48,18 +52,28 @@ class Poltergeist::MCP::Session
       "no window #{name.inspect}; there are:\n#{@desktop.windows.join('\n', &.describe).presence || "none"}")
   end
 
+  # Yields the desktop to a look from outside the tool calls, which cannot
+  # close the session meanwhile; returns nil once it is closed.
+  def peek(& : Desktop -> T) : T? forall T
+    @lock.synchronize { yield @desktop unless @closed }
+  end
+
   def close : Nil
     @input.release_all
     Program.stop(@programs)
   ensure
-    @desktop.close
+    @lock.synchronize do
+      @closed = true
+      @desktop.close
+    end
     FileUtils.rm_rf(@dir)
   end
 
   # Closes the session without giving its programs time to end.
   def abandon : Nil
+    @closed = true
     @programs.each(&.kill)
-    @desktop.close
+    @desktop.abandon
   ensure
     FileUtils.rm_rf(@dir)
   end
@@ -75,6 +89,12 @@ class Poltergeist::MCP::Sessions
   # The directory of everything the sessions write.
   getter dir : String = File.tempname("poltergeist-mcp")
   @viewer : Viewer?
+
+  # *close* runs the tool `session_close` for an id, in turn with the other
+  # calls.
+  def initialize(@close : String -> String)
+  end
+
   # True from a stop by the user until the agent may go on.
   @stopped = false
   @abandoned = false
@@ -101,7 +121,7 @@ class Poltergeist::MCP::Sessions
   def viewer : Viewer
     @viewer ||= begin
       make_dir
-      Viewer.new(self)
+      Viewer.new(self, Settings.socket || File.join(@dir, "view.sock"), @close)
     end
   end
 
@@ -129,7 +149,9 @@ class Poltergeist::MCP::Sessions
   def abandon : Bool
     return false if @abandoned
     @abandoned = true
-    @all.dup.each do |session|
+    sessions = @all.dup
+    @all.clear
+    sessions.each do |session|
       session.abandon
     rescue ex
       STDERR.puts "closing #{session.id}: #{ex.message}"

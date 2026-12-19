@@ -15,14 +15,28 @@ class Poltergeist::MCP::Server
 
   TOOLS = Tools::SESSIONS + Tools::PROGRAMS + Tools::WINDOWS + Tools::INPUT + Tools::CLIPBOARD + Tools::APP
 
-  private record Call, id : JSON::Any, name : String, args : Hash(String, JSON::Any), reply : Reply
+  # A tool call; one without an *id* is the server's own and tells *done*.
+  private record Call, id : JSON::Any?, name : String, args : Hash(String, JSON::Any), reply : Reply,
+    done : Channel(Nil)? = nil
 
-  @sessions = Sessions.new
   @calls = Channel(Call).new(64)
   # The replies of the calls that have not been answered, by request id.
   @pending = {} of JSON::Any => Reply
 
+  private getter(sessions : Sessions) { Sessions.new(->close_session(String)) }
+
   def initialize(@output : IO)
+  end
+
+  # Closes session *id*, the only open one when empty, once the calls before
+  # are done; returns what the tool says.
+  private def close_session(id : String) : String
+    args = {} of String => JSON::Any
+    args["session"] = JSON::Any.new(id) unless id.empty?
+    call = Call.new(nil, "session_close", args, Reply.new, Channel(Nil).new(1))
+    @calls.send(call)
+    call.done.try(&.receive)
+    call.reply.to_s
   end
 
   # Serves the messages of *input* until it ends or the process is asked to
@@ -30,17 +44,18 @@ class Poltergeist::MCP::Server
   def run(input : IO) : Nil
     # a client may kill the process half a second after the first signal
     {Signal::INT, Signal::TERM, Signal::HUP}.each do |signal|
-      signal.trap { exit if @sessions.abandon }
+      signal.trap { exit if sessions.abandon }
     end
     # a client that went away must not kill the process before it cleans up
     Signal::PIPE.ignore
     spawn { work }
+    sessions.viewer if Settings.socket
     while line = input.gets
       receive(line) unless line.blank?
     end
   rescue IO::Error
   ensure
-    @sessions.abandon
+    sessions.abandon
   end
 
   private def receive(line : String) : Nil
@@ -97,15 +112,17 @@ class Poltergeist::MCP::Server
 
   private def answer(call : Call) : Nil
     failed = perform(call)
-    @pending.delete(call.id)
-    result(call.id) { |json| call.reply.to_json(json, failed) } unless call.reply.cancelled?
+    call.done.try(&.send(nil))
+    id = call.id || return
+    @pending.delete(id)
+    result(id) { |json| call.reply.to_json(json, failed) } unless call.reply.cancelled?
   end
 
   # Runs *call*; returns whether it failed.
   private def perform(call : Call) : Bool
     return true if call.reply.cancelled?
     tool = TOOLS.find(&.name.== call.name) || raise Failure.new("unknown tool #{call.name}")
-    tool.call(@sessions, Args.new(call.args), call.reply)
+    tool.call(sessions, Args.new(call.args), call.reply)
     false
   rescue ex
     # whatever went wrong ends this call, not the sessions

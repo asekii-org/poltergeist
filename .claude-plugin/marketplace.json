@@ -1,0 +1,14 @@
+{
+  "name": "poltergeist",
+  "owner": {
+    "name": "shpeckman"
+  },
+  "description": "GUI control for agents, with the poltergeist shard",
+  "plugins": [
+    {
+      "name": "poltergeist",
+      "source": "./plugin",
+      "description": "Runs, sees and drives Linux GUI programs: a headless Wayland session of the agent's own, or the running KDE Plasma desktop"
+    }
+  ]
+}
