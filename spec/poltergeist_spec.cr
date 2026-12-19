@@ -50,6 +50,20 @@ describe "Poltergeist::Nested session" do
     File.exists?(dir).should be_false
   end
 
+  it "runs without XDG_RUNTIME_DIR" do
+    saved = ENV.delete("XDG_RUNTIME_DIR")
+    begin
+      Poltergeist::Nested.open(320, 240) do |session|
+        session.env["WAYLAND_DISPLAY"].should start_with(session.env["XDG_RUNTIME_DIR"])
+        session.screenshot.width.should eq 320
+        session.clipboard.text = "kept apart"
+        session.clipboard.text.should eq "kept apart"
+      end
+    ensure
+      ENV["XDG_RUNTIME_DIR"] = saved
+    end
+  end
+
   it "scales the output and runs commands" do
     Poltergeist::Nested.open(800, 600) do |session|
       session.scale = 2.0
