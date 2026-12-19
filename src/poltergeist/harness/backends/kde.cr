@@ -9,10 +9,6 @@ require "../screenshot"
 # it takes over the real keyboard and pointer. Pressing Escape on a real
 # keyboard stops the run.
 class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
-  # How long a new keyboard waits for a program that grabs every
-  # keyboard, such as an input sharing tool, to take it over.
-  private GRAB_WAIT = 3.seconds
-
   @bus : DBus
   @kwin : KWin
   @live : Poltergeist::Live
@@ -31,15 +27,13 @@ class Poltergeist::Harness::Backends::KDE < Poltergeist::Harness::Backend
     end
     super(Keymap.kde(group.to_i32))
     @live = begin
-      Poltergeist::Live.new(grab_wait: GRAB_WAIT)
+      Poltergeist::Live.new
     rescue ex : Poltergeist::Error
       @bus.close
       raise Error.new(ex.message)
     end
     @kwin.watch
     calibrate
-    # made now, so a program that grabs it does so before the first case
-    @live.keyboard
   end
 
   def grabs_input? : Bool

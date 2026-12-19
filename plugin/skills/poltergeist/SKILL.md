@@ -34,6 +34,7 @@ Pass `shot: N` with every position read off screenshot N, also in `region`. With
 - A step that fails names itself; the steps before it were done. Take a screenshot before continuing.
 - Wait with `wait` (window, focus, program output, exit) instead of `sleep` steps.
 - Live: name `window` for keys. Typing stops when another window takes the focus. A `warning` that another program holds a device means input may have gone to another machine: verify with a screenshot.
+- Live: nothing can be sent while the screen is locked. Ask the user to unlock it; do not retry.
 
 ## From codemode scripts
 

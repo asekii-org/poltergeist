@@ -193,35 +193,89 @@ describe Poltergeist::Live do
   end
 end
 
+# Watches the files in *dir*, which need not be input devices.
+class TestDevices < Poltergeist::StopWatch::Devices
+  def initialize(@dir : String)
+    super(Poltergeist::Key::Escape)
+  end
+
+  def paths : Array(String)
+    Dir.glob(File.join(@dir, "*"))
+  end
+
+  def watch?(fd : Int32) : Bool
+    true
+  end
+end
+
+# Makes a FIFO at *path* that stands for a keyboard.
+def fake_keyboard(path : String) : Nil
+  raise "mkfifo failed" unless LibC.mkfifo(path, 0o600) == 0
+end
+
+def press(path : String, *keys : Poltergeist::Key) : Nil
+  File.open(path, "w") do |file|
+    keys.each do |key|
+      event = LibSys::InputEvent.new(type: KEY, code: key.value, value: 1)
+      file.write(Bytes.new(pointerof(event).as(UInt8*), sizeof(LibSys::InputEvent)))
+    end
+  end
+end
+
+# Returns whether *stopped* turns true within *time*.
+def stops?(stopped : Atomic(Bool)*, time : Time::Span = 2.seconds) : Bool
+  deadline = Time.instant + time
+  until stopped.value.get || Time.instant > deadline
+    sleep 10.milliseconds
+  end
+  stopped.value.get
+end
+
 describe Poltergeist::StopWatch do
   it "calls back on the first press of its key" do
     dir = File.tempname("poltergeist")
     Dir.mkdir(dir)
     fifo = File.join(dir, "keys")
-    raise "mkfifo failed" unless LibC.mkfifo(fifo, 0o600) == 0
+    fake_keyboard(fifo)
     stopped = Atomic(Bool).new(false)
-    watch = Poltergeist::StopWatch.new(Poltergeist::Key::Escape, [fifo]) { stopped.set(true) }
-    File.open(fifo, "w") do |file|
-      {Poltergeist::Key::A, Poltergeist::Key::Escape}.each do |key|
-        event = LibSys::InputEvent.new(type: KEY, code: key.value, value: 1)
-        file.write(Bytes.new(pointerof(event).as(UInt8*), sizeof(LibSys::InputEvent)))
-      end
-    end
-    deadline = Time.instant + 2.seconds
-    until stopped.get || Time.instant > deadline
-      sleep 10.milliseconds
-    end
-    stopped.get.should be_true
+    watch = Poltergeist::StopWatch.new(Poltergeist::Key::Escape, TestDevices.new(dir)) { stopped.set(true) }
+    press(fifo, Poltergeist::Key::A)
+    stops?(pointerof(stopped), 100.milliseconds).should be_false
+    press(fifo, Poltergeist::Key::A, Poltergeist::Key::Escape)
+    stops?(pointerof(stopped)).should be_true
     watch.close
     FileUtils.rm_rf(dir)
   end
 
+  it "watches keyboards that appear later or take another's place" do
+    dir = File.tempname("poltergeist")
+    Dir.mkdir(dir)
+    fifo = File.join(dir, "keys")
+    stopped = Atomic(Bool).new(false)
+    watch = Poltergeist::StopWatch.new(Poltergeist::Key::Escape, TestDevices.new(dir)) { stopped.set(true) }
+    fake_keyboard(fifo)
+    sleep 700.milliseconds
+    File.rename(fifo, "#{dir}.old")
+    fake_keyboard(fifo)
+    sleep 700.milliseconds
+    press(fifo, Poltergeist::Key::Escape)
+    stops?(pointerof(stopped)).should be_true
+    watch.close
+    FileUtils.rm_rf(dir)
+    File.delete("#{dir}.old")
+  end
+
   it "skips poltergeist's own devices" do
-    Poltergeist::StopWatch.keyboards(Poltergeist::Key::Escape).each do |path|
-      node = File.basename(path)
-      File.read("/proc/bus/input/devices").split("\n\n").each do |block|
-        block.should_not contain(%(N: Name="poltergeist)) if block =~ /\b#{node}\b/
-      end
+    pending! "needs write access to /dev/uinput" unless UINPUT
+    devices = Poltergeist::StopWatch::Devices.new(Poltergeist::Key::Escape)
+    {"poltergeist keyboard spec" => false, "spec keyboard" => true}.each do |name, watched|
+      device = Poltergeist::Uinput.new(name, keys: [Poltergeist::Key::Escape.value])
+      grab = Grab.new(name)
+      fd = LibC.open("/dev/input/#{Grab.node(name)}", LibC::O_RDONLY | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
+      devices.watch?(fd).should eq(watched)
+      LibC.close(fd)
+      grab.close
+      device.destroy
     end
   end
 end

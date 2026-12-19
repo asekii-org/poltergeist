@@ -194,67 +194,116 @@ module Poltergeist
 
   # :nodoc:
   # Watches keyboards for a key and calls back once on its first press.
+  #
+  # Keyboards that appear later are watched too: one plugged in, or the
+  # virtual one an input sharing tool makes when it restarts.
   class StopWatch
     # Prefix of the devices poltergeist makes, which never trip the stop.
     PREFIX = "poltergeist"
 
-    @fds : Array(Int32)
+    # How often to look for new keyboards.
+    private SCAN = 500.milliseconds
+
+    # Where to find the keyboards that have *key*.
+    class Devices
+      def initialize(@key : Key)
+      end
+
+      def paths : Array(String)
+        Dir.glob("/dev/input/event*")
+      end
+
+      # Returns whether the event device open at *fd* has the key and is not
+      # poltergeist's own.
+      def watch?(fd : Int32) : Bool
+        name = Bytes.new(256)
+        length = LibSys.ioctl(fd, ioc_read(0x06, name.size), name.to_unsafe)
+        return false if length > 0 && String.new(name[0, length - 1]).starts_with?(PREFIX)
+        bits = Bytes.new(96)
+        return false if LibSys.ioctl(fd, ioc_read(0x20 + LibSys::EV_KEY, bits.size), bits.to_unsafe) < 0
+        code = @key.value
+        bits[code // 8].bit(code % 8) == 1
+      end
+
+      # The EVIOCG* request reading *size* bytes for command *number*.
+      private def ioc_read(number : Int, size : Int) : UInt64
+        0x8000_0000_u64 | (size.to_u64 << 16) | (0x45_u64 << 8) | number.to_u64
+      end
+    end
+
+    # A device looked at: the node it was, as paths are used again, and its
+    # descriptor while it is watched.
+    private record Seen, info : File::Info, fd : Int32?
+
+    @seen = {} of String => Seen
     @wake_read : Int32
     @wake_write : Int32
     @thread : Thread?
 
-    def initialize(@key : Key, paths : Enumerable(String), &@on_stop : ->)
-      @fds = paths.compact_map do |path|
-        fd = LibC.open(path, LibC::O_RDONLY | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
-        fd < 0 ? nil : fd
-      end
+    def initialize(@key : Key, @devices : Devices = Devices.new(key), &@on_stop : ->)
       @wake_read, @wake_write = Fd.pipe
+      scan
       @thread = Thread.new { run }
     end
 
-    # Returns the event devices that are not poltergeist's own and have
-    # *key*.
-    def self.keyboards(key : Key) : Array(String)
-      Dir.glob("/dev/input/event*").select do |path|
-        fd = LibC.open(path, LibC::O_RDONLY | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
-        next false if fd < 0
-        begin
-          name = Bytes.new(256)
-          length = LibSys.ioctl(fd, ioc_read(0x06, name.size), name.to_unsafe)
-          next false if length > 0 && String.new(name[0, length - 1]).starts_with?(PREFIX)
-          bits = Bytes.new(96)
-          next false if LibSys.ioctl(fd, ioc_read(0x20 + LibSys::EV_KEY, bits.size), bits.to_unsafe) < 0
-          code = key.value
-          bits[code // 8].bit(code % 8) == 1
-        ensure
-          LibC.close(fd)
+    # Opens the devices that appeared and drops those that are gone.
+    private def scan : Nil
+      paths = @devices.paths
+      (@seen.keys - paths).each { |path| forget(path) }
+      paths.each do |path|
+        info = File.info?(path) || next
+        if seen = @seen[path]?
+          next if seen.info.same_file?(info)
+          forget(path)
         end
+        fd = LibC.open(path, LibC::O_RDONLY | LibC::O_NONBLOCK | LibC::O_CLOEXEC)
+        # a new node may not be readable yet: try again on the next scan
+        next if fd < 0
+        watched = @devices.watch?(fd)
+        LibC.close(fd) unless watched
+        @seen[path] = Seen.new(info, watched ? fd : nil)
       end
     end
 
-    # The EVIOCG* request reading *size* bytes for command *number*.
-    private def self.ioc_read(number : Int, size : Int) : UInt64
-      0x8000_0000_u64 | (size.to_u64 << 16) | (0x45_u64 << 8) | number.to_u64
+    private def forget(path : String) : Nil
+      @seen.delete(path).try(&.fd).try { |fd| LibC.close(fd) }
     end
 
     private def run : Nil
-      polls = @fds.map { |descriptor| LibSys::PollFd.new(fd: descriptor, events: LibSys::POLLIN) }
-      polls << LibSys::PollFd.new(fd: @wake_read, events: LibSys::POLLIN)
-      event = LibSys::InputEvent.new
+      timeout = LibC::Timespec.new(tv_sec: 0, tv_nsec: SCAN.nanoseconds)
+      scanned = Time.instant
       loop do
-        break if LibSys.ppoll(polls.to_unsafe, polls.size, ::Pointer(LibC::Timespec).null, ::Pointer(Void).null) < 0 &&
-                 Errno.value != Errno::EINTR
-        break if polls.last.revents != 0
-        polls[0...-1].each_with_index do |poll, index|
-          next if poll.revents == 0
-          while LibC.read(@fds[index], pointerof(event), sizeof(LibSys::InputEvent)) == sizeof(LibSys::InputEvent)
-            next unless event.type == LibSys::EV_KEY && event.code == @key.value && event.value == 1
-            @on_stop.call
-            return
+        watched = @seen.compact_map { |path, seen| seen.fd.try { |fd| {path, fd} } }
+        polls = watched.map { |_, fd| LibSys::PollFd.new(fd: fd, events: LibSys::POLLIN) }
+        polls << LibSys::PollFd.new(fd: @wake_read, events: LibSys::POLLIN)
+        ready = LibSys.ppoll(polls.to_unsafe, polls.size, pointerof(timeout), ::Pointer(Void).null)
+        break if ready < 0 && Errno.value != Errno::EINTR
+        if ready > 0
+          break if polls.last.revents != 0
+          watched.each_with_index do |(path, fd), index|
+            revents = polls[index].revents
+            next if revents == 0
+            if pressed?(fd)
+              @on_stop.call
+              return
+            end
+            # gone; the next scan opens what took its place
+            forget(path) if revents & ~LibSys::POLLIN != 0
           end
-          polls[index] = LibSys::PollFd.new(fd: -1) if poll.revents & ~LibSys::POLLIN != 0
         end
+        next if scanned.elapsed < SCAN
+        scan
+        scanned = Time.instant
       end
+    end
+
+    # Reads the events waiting at *fd*; returns whether the key went down.
+    private def pressed?(fd : Int32) : Bool
+      event = LibSys::InputEvent.new
+      while LibC.read(fd, pointerof(event), sizeof(LibSys::InputEvent)) == sizeof(LibSys::InputEvent)
+        return true if event.type == LibSys::EV_KEY && event.code == @key.value && event.value == 1
+      end
+      false
     end
 
     # Stops watching.
@@ -263,7 +312,8 @@ module Poltergeist
       @thread = nil
       LibC.write(@wake_write, "x".to_unsafe, 1)
       thread.join
-      (@fds + [@wake_read, @wake_write]).each { |descriptor| LibC.close(descriptor) }
+      @seen.keys.each { |path| forget(path) }
+      {@wake_read, @wake_write}.each { |descriptor| LibC.close(descriptor) }
     end
   end
 end
