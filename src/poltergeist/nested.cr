@@ -11,7 +11,8 @@ module Poltergeist
   # end
   # ```
   class Nested
-    # Returns the `WAYLAND_DISPLAY` name of the session.
+    # Returns the `WAYLAND_DISPLAY` of the session: a name, or the path of
+    # its socket when `XDG_RUNTIME_DIR` is not set.
     getter display : String
     getter keyboard : Keyboard
     getter pointer : Pointer
@@ -33,6 +34,8 @@ module Poltergeist
     @primary_selection : Clipboard?
     @screencopy : Screencopy?
     @cursors : String?
+    # The session's own runtime directory, nil when the process has one.
+    @runtime : String?
 
     private BLANK_THEME = "poltergeist-blank"
 
@@ -87,12 +90,14 @@ module Poltergeist
       raise Error.new("a visible session needs a Wayland session to show in") if visible && !host
       keymap = Keymap.new(layout, variant)
       @dir = File.tempname("poltergeist")
-      Dir.mkdir(@dir)
+      Dir.mkdir(@dir, 0o700)
+      @runtime = @dir unless ENV["XDG_RUNTIME_DIR"]?.presence
       display_file = File.join(@dir, "display")
       log = File.join(@dir, "log")
       @cursors = Nested.blank_cursors(@dir) unless cursor
       File.write(File.join(@dir, "config"), String.build { |io| Nested.config(io, output_width, output_height, visible, display_file, !cursor) })
       env = {
+        "XDG_RUNTIME_DIR"         => @runtime || ENV["XDG_RUNTIME_DIR"]?,
         "XCURSOR_PATH"            => @cursors || ENV["XCURSOR_PATH"]?,
         "WLR_BACKENDS"            => visible ? "wayland" : "headless",
         "WLR_LIBINPUT_NO_DEVICES" => "1",
@@ -106,6 +111,7 @@ module Poltergeist
       end
       @display, @sway, @client, @keyboard, @pointer, @input_method = begin
         display = Nested.wait_for_display(@process, display_file, log, timeout)
+        @runtime.try { |dir| display = File.join(dir, display) }
         client = Client.new(display)
         seat = client.bind(Wayland::WlSeat)
         keyboard = VirtualKeyboard.new(client, seat, keymap)
@@ -200,6 +206,7 @@ module Poltergeist
     # Returns the environment a program needs to connect to the session.
     def env : Hash(String, String)
       env = {"WAYLAND_DISPLAY" => @display, "SWAYSOCK" => File.join(@dir, "sock")}
+      @runtime.try { |dir| env["XDG_RUNTIME_DIR"] = dir }
       @cursors.try do |path|
         env["XCURSOR_PATH"] = path
         env["XCURSOR_THEME"] = BLANK_THEME

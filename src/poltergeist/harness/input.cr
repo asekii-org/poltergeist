@@ -1,7 +1,7 @@
-require "./backend"
+require "./device"
 
 # :nodoc:
-# Keyboard and pointer actions of the steps, built from a backend's key and
+# Keyboard and pointer actions of the steps, built from a device's key and
 # button events and its keymap. Keeps track of what is held down so a
 # failure releases it.
 class Poltergeist::Harness::Input
@@ -15,46 +15,54 @@ class Poltergeist::Harness::Input
   @held_keys = Set(UInt16).new
   @held_buttons = Set(UInt16).new
 
-  def initialize(@backend : Backend)
+  def initialize(@device : Device)
   end
 
   def keymap : Keymap
-    @backend.keymap
+    @device.keymap
   end
 
   # Releases every key and button held down.
   def release_all : Nil
-    @held_keys.each { |k| @backend.key(k, false) rescue nil }
-    @held_buttons.each { |b| @backend.button(b, false) rescue nil }
+    @held_keys.each { |k| @device.key(k, false) rescue nil }
+    @held_buttons.each { |b| @device.button(b, false) rescue nil }
     @held_keys.clear
     @held_buttons.clear
   end
 
-  # Returns the evdev code of *button* (`left`, `middle`, `right`).
+  # Returns whether a key or button is held down.
+  def held? : Bool
+    !(@held_keys.empty? && @held_buttons.empty?)
+  end
+
+  # Returns the evdev code of *button* (`left`, `middle`, `right`, `back`,
+  # `forward`).
   def self.button(name : String) : UInt16
     case name
-    when "left"   then Backend::BTN_LEFT
-    when "middle" then Backend::BTN_MIDDLE
-    when "right"  then Backend::BTN_RIGHT
-    else               raise Error.new("unknown button #{name}")
+    when "left"    then Device::BTN_LEFT
+    when "middle"  then Device::BTN_MIDDLE
+    when "right"   then Device::BTN_RIGHT
+    when "back"    then Device::BTN_BACK
+    when "forward" then Device::BTN_FORWARD
+    else                raise Error.new("unknown button #{name}")
     end
   end
 
   # Moves the pointer to *x*, *y* in the client area.
   def move(x : Int32, y : Int32) : Nil
-    @backend.move(x, y)
+    @device.move(x, y)
     sleep @delay
   end
 
   def button_down(button : UInt16) : Nil
     @held_buttons << button
-    @backend.button(button, true)
+    @device.button(button, true)
     sleep @delay
   end
 
   def button_up(button : UInt16) : Nil
     @held_buttons.delete(button)
-    @backend.button(button, false)
+    @device.button(button, false)
     sleep @delay
   end
 
@@ -77,7 +85,7 @@ class Poltergeist::Harness::Input
   end
 
   def scroll(dy : Int32, dx : Int32 = 0) : Nil
-    @backend.scroll(dy, dx)
+    @device.scroll(dy, dx)
     sleep @delay
   end
 
@@ -86,10 +94,10 @@ class Poltergeist::Harness::Input
   def swipe(dy : Int32, dx : Int32 = 0) : Nil
     steps = Math.max((Math.max(dy.abs, dx.abs) / SWIPE_STEP).ceil.to_i, 1)
     steps.times do
-      @backend.touch_scroll(dy / steps, dx / steps)
+      @device.touch_scroll(dy / steps, dx / steps)
       sleep SWIPE_GAP
     end
-    @backend.touch_lift
+    @device.touch_lift
     sleep @delay
   end
 
@@ -127,13 +135,13 @@ class Poltergeist::Harness::Input
 
   private def press(code : UInt16) : Nil
     @held_keys << code
-    @backend.key(code, true)
+    @device.key(code, true)
     sleep @delay
   end
 
   private def release(code : UInt16) : Nil
     @held_keys.delete(code)
-    @backend.key(code, false)
+    @device.key(code, false)
     sleep @delay
   end
 

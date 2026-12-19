@@ -199,6 +199,8 @@ end
 - A move, the wheel or a press right after a button release waits out
   libinput's debounce window (40 ms), which holds the release back but
   not motion or the wheel.
+- `grabbed` names the session's devices that another program holds grabbed
+  now.
 - `close` releases keys, buttons, fingers and the pen and removes the
   devices.
 
@@ -405,6 +407,53 @@ save:
     - click on the Save item
     - see a dialog asks for a file name
 ```
+
+## MCP server
+
+`poltergeist-mcp` gives AI agents nested sessions and the running KDE
+Plasma desktop over the Model Context Protocol (stdio): they start
+programs, look at screenshots, type, click and use the clipboard.
+
+```
+crystal build --release src/poltergeist/mcp/main.cr -o poltergeist-mcp
+poltergeist-mcp          # serve on stdio
+poltergeist-mcp check    # what works on this machine
+poltergeist-mcp setup    # let this executable take live screenshots
+poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
+```
+
+`POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` and `POLTERGEIST_LAYOUT` set the
+defaults of nested sessions; `POLTERGEIST_LIVE=off` refuses live ones.
+
+| Tool                                       | Does                                                                                        |
+|--------------------------------------------|---------------------------------------------------------------------------------------------|
+| `session_open`, `session_close`, `status`  | opens a `nested` (default) or `live` session, closes it, lists them                         |
+| `configure`                                | changes a nested session's layout or scale, runs a sway command                             |
+| `launch`, `program_log`, `program_stop`    | starts a program and waits for its window, shows its output, ends it                        |
+| `windows`, `window`                        | lists windows; focuses, places, closes one or changes its state                             |
+| `screenshot`                               | the desktop, a window or a region, once it holds still                                      |
+| `input`                                    | a list of steps: text, keys, clicks, drags, wheel, touchpad, touch, pen, input method       |
+| `drop`                                     | drags files or text into a window (nested)                                                  |
+| `clipboard_read`, `clipboard_write`        | the clipboard or the primary selection, as text                                             |
+| `wait`                                     | until a window opens, closes or has the focus, or a program prints a text or ends           |
+
+Positions are logical desktop pixels, or pixels of a screenshot whose
+number is passed as `shot`. A nested session has a D-Bus session bus of
+its own, so a single-instance program opens there instead of handing over
+to its copy on the desktop.
+
+In a live session keys go only to the window the agent names and its
+dialogs, and a button is pressed only once the pointer is where it was
+sent. A real Escape press stops it; another one opens only when the agent
+says the user agreed.
+
+A client's own interface can show the sessions: the tool `viewer`, hidden
+from the model, returns the path of a socket. `watch` copies a line of JSON
+from it whenever something changed, with `sessions`, the pictured `session`,
+the `revision` of its picture and the `png` in base64.
+
+Other programs can serve the same tools:
+`require "poltergeist/mcp"` and `Poltergeist::MCP.serve`.
 
 ## Errors
 

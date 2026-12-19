@@ -14,7 +14,7 @@ class Poltergeist::Harness::KWin
   # A window as KWin reports it; *frame* includes decorations, *client* not,
   # *buffer* is its surface including client-side shadows.
   record Window, id : String, caption : String, pid : Int64, frame : Rect, client : Rect, buffer : Rect,
-    active : Bool, state : String, attention : Bool = false
+    active : Bool, state : String, attention : Bool = false, app_id : String = ""
 
   private SERVICE   = "org.kde.KWin"
   private INTERFACE = "org.poltergeist.Harness"
@@ -28,6 +28,8 @@ class Poltergeist::Harness::KWin
   @watch : String? = nil
   # The resource class of the active window as `#watch` last reported it.
   @active = ""
+  # The internal id of that window.
+  @active_id = ""
 
   def initialize(@bus : DBus, @timeout : Time::Span = 5.seconds)
     @name = "org.poltergeist.p#{Process.pid}"
@@ -52,7 +54,7 @@ class Poltergeist::Harness::KWin
       (function () {
         function report() {
           var w = workspace.activeWindow;
-          callDBus(#{@name.to_json}, "/", #{INTERFACE.to_json}, "activated", w ? String(w.resourceClass) : "");
+          callDBus(#{@name.to_json}, "/", #{INTERFACE.to_json}, "activated", w ? String(w.resourceClass) : "", w ? String(w.internalId) : "");
         }
         workspace.windowActivated.connect(report);
         report();
@@ -70,16 +72,28 @@ class Poltergeist::Harness::KWin
   # Returns the resource class of the active window ("" for none), from
   # the reports of `#watch` that have arrived; never blocks.
   def active_class : String
+    drain
+    @active
+  end
+
+  # Returns the internal id of the active window ("" for none), from the
+  # reports of `#watch` that have arrived; never blocks.
+  def active_id : String
+    drain
+    @active_id
+  end
+
+  private def drain : Nil
     @bus.poll
     while message = @bus.next?
       dispatch(message, 0)
     end
-    @active
   end
 
   # Runs *body*, a JavaScript function body, inside KWin and returns what it
   # returns. `find(cls)` returns the newest window with that resource class
-  # or null, `info(w)` describes a window.
+  # or null, `get(id)` the window with that internal id or throws, `info(w)`
+  # describes a window.
   def eval(body : String) : JSON::Any
     @token += 1
     token = @token
@@ -123,6 +137,7 @@ class Poltergeist::Harness::KWin
     case message.member
     when "activated"
       @active = args.first?.as?(String) || ""
+      @active_id = args[1]?.as?(String) || ""
     when "result"
       return JSON.parse(args[1].as(String)) if args.size == 2 && args[0] == token.to_s
     end
@@ -143,10 +158,15 @@ class Poltergeist::Harness::KWin
           for (var i = 0; i < list.length; i++) if (list[i].resourceClass == cls) found = list[i];
           return found;
         }
+        function get(id) {
+          var list = workspace.windowList();
+          for (var i = 0; i < list.length; i++) if (String(list[i].internalId) == id) return list[i];
+          throw "the window is gone";
+        }
         function info(w) {
           return {id: String(w.internalId), caption: String(w.caption), pid: w.pid,
                   frame: rect(w.frameGeometry), client: rect(w.clientGeometry), buffer: rect(w.bufferGeometry),
-                  active: w.active, attention: w.demandsAttention,
+                  active: w.active, attention: w.demandsAttention, app_id: String(w.resourceClass),
                   state: w.minimized ? "minimized" : w.fullScreen ? "fullscreen" :
                          w.maximizeMode == 3 ? "maximized" : "normal"};
         }
@@ -163,6 +183,28 @@ class Poltergeist::Harness::KWin
   def window(cls : String) : Window?
     v = eval("var w = find(#{cls.to_json}); return w ? info(w) : null;")
     v.raw.nil? ? nil : parse_window(v)
+  end
+
+  # Returns the programs' windows, bottom first, without panels, the
+  # desktop and popups.
+  def windows : Array(Window)
+    v = eval(<<-JS)
+      return workspace.stackingOrder.filter(function (w) {
+        return !w.deleted && (w.normalWindow || w.dialog || w.utility);
+      }).map(info);
+      JS
+    v.as_a.map { |window| parse_window(window) }
+  end
+
+  # Runs *body* with `w` set to the window with internal id *id*.
+  def on_window(id : String, body : String) : JSON::Any
+    eval("var w = get(#{id.to_json}); #{body}")
+  end
+
+  # Returns whether the window with internal id *id* is the one with id
+  # *ancestor* or transient for it, directly or through others.
+  def within?(id : String, ancestor : String) : Bool
+    on_window(id, "while (w && String(w.internalId) != #{ancestor.to_json}) w = w.transientFor; return !!w;").as_bool
   end
 
   # Returns the windows transient for the window with internal id *id*,
@@ -278,7 +320,7 @@ class Poltergeist::Harness::KWin
   private def parse_window(v : JSON::Any) : Window
     Window.new(v["id"].as_s, v["caption"].as_s, number(v["pid"]).to_i64,
       parse_rect(v["frame"]), parse_rect(v["client"]), parse_rect(v["buffer"]), v["active"].as_bool,
-      v["state"]?.try(&.as_s?) || "normal", v["attention"]?.try(&.as_bool?) || false)
+      v["state"]?.try(&.as_s?) || "normal", v["attention"]?.try(&.as_bool?) || false, v["app_id"]?.try(&.as_s?) || "")
   end
 
   private def parse_rect(v : JSON::Any) : Rect

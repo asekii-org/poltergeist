@@ -1,0 +1,226 @@
+require "../spec_helper"
+require "../../src/poltergeist/mcp"
+
+# Talks to a server in this process as an MCP client does.
+class Client
+  # A tool's answer.
+  record Answer, texts : Array(String), pictures : Array(Poltergeist::Harness::Image), failed : Bool do
+    def text : String
+      texts.join('\n')
+    end
+  end
+
+  @id = 0
+
+  def initialize
+    input, @requests = IO.pipe
+    @replies, output = IO.pipe
+    @done = Channel(Nil).new
+    spawn do
+      Poltergeist::MCP.serve(input, output)
+      @done.send(nil)
+    end
+  end
+
+  def self.open(&) : Nil
+    client = new
+    begin
+      yield client
+    ensure
+      client.close
+    end
+  end
+
+  def send(line : String) : Nil
+    @requests.puts(line)
+    @requests.flush
+  end
+
+  def receive : JSON::Any
+    JSON.parse(@replies.gets || raise "the server closed")
+  end
+
+  def request(method : String, params = {} of String => String) : JSON::Any
+    send({jsonrpc: "2.0", id: @id += 1, method: method, params: params}.to_json)
+    reply = receive
+    reply["id"].should eq(@id)
+    reply
+  end
+
+  def call(tool : String, **args) : Answer
+    result = request("tools/call", {name: tool, arguments: args})["result"]
+    content = result["content"].as_a
+    texts = content.compact_map(&.["text"]?.try(&.as_s))
+    pictures = content.compact_map(&.["data"]?.try(&.as_s)).map { |data| Poltergeist::Harness::Image.read(IO::Memory.new(Base64.decode(data))) }
+    Answer.new(texts, pictures, result["isError"].as_bool)
+  end
+
+  def close : Nil
+    @requests.close
+    @done.receive
+  end
+end
+
+def nested(**options, &)
+  pending! "needs sway, foot and dbus-daemon" unless {"sway", "foot", "dbus-daemon"}.all? { |name| Process.find_executable(name) }
+  Client.open do |client|
+    client.call("session_open", **options).failed.should be_false
+    yield client
+  end
+end
+
+# Starts foot running *script*; returns its pid.
+def terminal(client : Client, script : String) : Int32
+  answer = client.call("launch", command: ["foot", "--config=/dev/null", "sh", "-c", script])
+  answer.text.should contain("window ")
+  answer.text[/program (\d+)/, 1].to_i
+end
+
+describe Poltergeist::MCP::Server do
+  it "introduces itself and lists its tools" do
+    Client.open do |client|
+      info = client.request("initialize", {protocolVersion: "2025-06-18"})["result"]
+      info["serverInfo"]["name"].should eq("poltergeist")
+      tools = client.request("tools/list")["result"]["tools"].as_a
+      tools.map(&.["name"].as_s).should contain("screenshot")
+      tools.each do |tool|
+        schema = tool["inputSchema"]
+        properties = schema["properties"].as_h.keys
+        schema["required"].as_a.each { |name| properties.should contain(name.as_s) }
+      end
+      client.request("ping")["result"].should eq(JSON::Any.new({} of String => JSON::Any))
+    end
+  end
+
+  it "answers malformed and unknown requests" do
+    Client.open do |client|
+      client.send("{nope")
+      client.receive["error"]["code"].should eq(-32700)
+      client.send("[]")
+      client.receive["error"]["code"].should eq(-32600)
+      client.request("nope")["error"]["code"].should eq(-32601)
+      client.call("nope").failed.should be_true
+      client.call("windows").text.should contain("no session is open")
+    end
+  end
+
+  it "answers a ping during a call and drops a cancelled one" do
+    nested do |client|
+      client.send({jsonrpc: "2.0", id: "slow", method: "tools/call",
+                   params: {name: "wait", arguments: {window: "never", timeout: 60}}}.to_json)
+      client.request("ping")["result"].as_h.should be_empty
+      client.send({jsonrpc: "2.0", method: "notifications/cancelled", params: {requestId: "slow"}}.to_json)
+      client.call("windows").text.should eq("no windows")
+    end
+  end
+
+  it "types into a program and reads its output" do
+    nested do |client|
+      pid = terminal(client, "read line; echo \"got $line\" > /proc/$PPID/fd/2; sleep 60")
+      answer = client.call("input", window: "foot", steps: [{action: "type", text: "a {B} 1!"}, {action: "key", keys: "Return"}])
+      answer.text.should eq("did 2 steps")
+      client.call("wait", pid: pid, log: "got a {B} 1!").failed.should be_false
+      client.call("program_stop", pid: pid).text.should_not contain("running")
+      client.call("wait", gone: "foot").failed.should be_false
+    end
+  end
+
+  it "maps positions of reduced and zoomed screenshots on a scaled output" do
+    nested(width: 800, height: 600) do |client|
+      client.call("configure", scale: 2).text.should contain("400x300 at scale 2.0")
+      whole = client.call("screenshot", max_size: 200)
+      whole.text.should contain("screenshot 1: 200x150, shows 400x300 logical pixels at 0,0")
+      whole.pictures.first.width.should eq(200)
+      zoom = client.call("screenshot", region: [100, 50, 50, 50], shot: 1)
+      zoom.text.should contain("screenshot 2: 200x200, shows 100x100 logical pixels at 200,100")
+      outside = client.call("input", shot: 2, steps: [{action: "click", x: 200, y: 10}])
+      outside.failed.should be_true
+      outside.text.should contain("outside screenshot 2")
+    end
+  end
+
+  it "names the step that failed and lets go of keys" do
+    nested do |client|
+      terminal(client, "sleep 60")
+      answer = client.call("input", steps: [{action: "key_down", keys: "shift"}, {action: "type", text: "ö"}])
+      answer.failed.should be_true
+      answer.text.should start_with("step 2 of 2 (type) failed, the ones before it were done: ")
+      client.call("input", steps: [{action: "sleep", ms: 1}]).text.should eq("did 1 step")
+      client.call("input", steps: [{action: "move", x: 1, y: 1, text: "a"}]).text.should contain("unknown text")
+      client.call("input", steps: [{action: "touch", points: [[1, 1]]}]).text.should contain("needs a live session")
+    end
+  end
+
+  it "does not send keys when no window has the focus" do
+    nested do |client|
+      client.call("input", steps: [{action: "key", keys: "a"}]).text.should contain("no window has the keyboard focus")
+    end
+  end
+
+  it "keeps each session's clipboard, bus and display apart" do
+    nested do |client|
+      client.call("session_open").failed.should be_false
+      client.call("windows").text.should contain("several sessions are open")
+      client.call("clipboard_write", session: "nested-1", text: "one")
+      client.call("clipboard_read", session: "nested-1").texts.last.should eq("one")
+      client.call("clipboard_read", session: "nested-2").text.should eq("empty")
+      seen = {"nested-1", "nested-2"}.map do |session|
+        client.call("launch", session: session, wait: 1,
+          command: ["sh", "-c", "echo \"$DBUS_SESSION_BUS_ADDRESS $WAYLAND_DISPLAY [$DISPLAY]\"; exit 1"]).text.lines.last
+      end
+      seen[0].should_not eq(seen[1])
+      seen.each do |line|
+        line.should end_with("[]")
+        line.should_not contain(ENV["DBUS_SESSION_BUS_ADDRESS"]? || "no bus")
+      end
+    end
+  end
+
+  it "drops files into a window" do
+    nested do |client|
+      terminal(client, "cat")
+      client.call("drop", x: 50, y: 50, paths: [__FILE__]).text.should contain("text/uri-list")
+      client.call("drop", x: 50, y: 50, paths: ["/nonexistent"]).text.should contain("no file /nonexistent")
+    end
+  end
+
+  it "ends the programs and the compositor when the client goes away" do
+    pid = 0
+    nested { |client| pid = terminal(client, "sleep 60") }
+    Process.exists?(pid.to_i64).should be_false
+  end
+
+  it "streams a session to the client's interface during another call" do
+    nested(width: 400, height: 300) do |client|
+      tools = client.request("tools/list")["result"]["tools"].as_a
+      tools.select(&.["_meta"]?).map(&.["name"].as_s).should eq(["viewer"])
+      client.send({jsonrpc: "2.0", id: "slow", method: "tools/call",
+                   params: {name: "wait", arguments: {window: "foot", timeout: 60}}}.to_json)
+      path = client.call("viewer").text
+      File.info(File.dirname(path)).permissions.value.should eq(0o700)
+      UNIXSocket.open(path) do |viewer|
+        viewer.puts("nested-1")
+        first = JSON.parse(viewer.gets || "")
+        first["session"].should eq("nested-1")
+        first["sessions"][0]["windows"].as_a.should be_empty
+        Poltergeist::Harness::Image.read(IO::Memory.new(Base64.decode(first["png"].as_s))).width.should eq(400)
+        client.send({jsonrpc: "2.0", method: "notifications/cancelled", params: {requestId: "slow"}}.to_json)
+        terminal(client, "sleep 60")
+        later = JSON.parse(viewer.gets || "")
+        later["revision"].should_not eq(first["revision"])
+      end
+    end
+  end
+
+  it "takes its defaults from the environment" do
+    ENV["POLTERGEIST_WIDTH"] = "640"
+    ENV["POLTERGEIST_LAYOUT"] = "de"
+    ENV["POLTERGEIST_LIVE"] = "off"
+    nested do |client|
+      client.call("status").text.should contain("640x800 at scale 1.0, layout de")
+      client.call("session_open", mode: "live").text.should contain("turned live sessions off")
+    end
+  ensure
+    {"WIDTH", "LAYOUT", "LIVE"}.each { |name| ENV.delete("POLTERGEIST_#{name}") }
+  end
+end

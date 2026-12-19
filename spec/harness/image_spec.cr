@@ -75,3 +75,15 @@ describe Poltergeist::Harness::Image do
     Poltergeist::Harness::Image.new(2, 1, Bytes[1, 2, 3, 0, 4, 5, 6, 9]).opaque!.pixels.should eq(Bytes[1, 2, 3, 255, 4, 5, 6, 255])
   end
 end
+
+describe Poltergeist::Harness::Image do
+  it "averages the pixels it shrinks together" do
+    image = Poltergeist::Harness::Image.new(4, 2)
+    image.opaque!
+    8.times { |i| image.pixels[i * 4] = (i % 4 < 2 ? 100 : 200).to_u8 }
+    image.pixels[0] = 20_u8
+    small = image.shrink(2, 1)
+    small.pixels.should eq(Bytes[80, 0, 0, 255, 200, 0, 0, 255])
+    expect_raises(Poltergeist::Harness::Image::Error) { image.shrink(5, 1) }
+  end
+end

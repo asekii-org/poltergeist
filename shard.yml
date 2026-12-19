@@ -1,5 +1,5 @@
 name: poltergeist
-version: 0.4.0
+version: 0.5.0
 
 description: |
   Drives keyboards and pointers for testing Wayland programs: a headless
@@ -16,6 +16,10 @@ dependencies:
   wayland:
     github: asekii-org/wayland
     version: "~> 0.1"
+
+targets:
+  poltergeist-mcp:
+    main: src/poltergeist/mcp/main.cr
 
 libraries:
   wayland-client: ">= 1.22"

@@ -67,6 +67,46 @@ class Poltergeist::Harness::Image
     dst
   end
 
+  # Returns the image reduced to *new_width* × *new_height*, each pixel the
+  # average of those it covers, so small text stays readable.
+  def shrink(new_width : Int32, new_height : Int32) : Image
+    unless 0 < new_width <= width && 0 < new_height <= height
+      raise Error.new("cannot shrink #{width}x#{height} to #{new_width}x#{new_height}")
+    end
+    dst = Image.new(new_width, new_height)
+    new_height.times do |y|
+      rows = (y.to_i64 * height // new_height).to_i32...(((y + 1).to_i64 * height + new_height - 1) // new_height).to_i32
+      new_width.times do |x|
+        columns = (x.to_i64 * width // new_width).to_i32...(((x + 1).to_i64 * width + new_width - 1) // new_width).to_i32
+        red = green = blue = alpha = 0_u32
+        rows.each do |sy|
+          columns.each do |sx|
+            i = (sy * width + sx) * 4
+            red += @pixels[i]
+            green += @pixels[i + 1]
+            blue += @pixels[i + 2]
+            alpha += @pixels[i + 3]
+          end
+        end
+        count = (rows.size * columns.size).to_u32
+        o = (y * new_width + x) * 4
+        dst.pixels[o] = (red // count).to_u8
+        dst.pixels[o + 1] = (green // count).to_u8
+        dst.pixels[o + 2] = (blue // count).to_u8
+        dst.pixels[o + 3] = (alpha // count).to_u8
+      end
+    end
+    dst
+  end
+
+  # Returns the image shrunk so that no edge is longer than *size*, itself
+  # when it already fits.
+  def fit(size : Int32) : Image
+    factor = size / Math.max(width, height)
+    return self unless factor < 1
+    shrink(Math.max((width * factor).round.to_i, 1), Math.max((height * factor).round.to_i, 1))
+  end
+
   # Composites *top*, premultiplied like this image, over it with its
   # top left corner at *x*, *y*; the part outside is dropped.
   def over(top : Image, x : Int32, y : Int32) : self
