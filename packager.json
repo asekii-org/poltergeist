@@ -1,6 +1,6 @@
 {
   "name": "poltergeist",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "MCP server that runs, sees and drives Linux GUI programs in a headless Wayland session or the running KDE Plasma desktop",
   "license": "MIT",
   "formats": [

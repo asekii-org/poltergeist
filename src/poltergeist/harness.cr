@@ -4,7 +4,7 @@ require "./harness/terminal"
 
 # Live-tests a GUI app: starts it per test case on KDE Plasma or in a
 # nested sway, replays input and compares window screenshots with goldens.
-# The cases file format is in README.md.
+# The cases file format is in guides/harness.md.
 #
 # ```
 # require "poltergeist/harness"

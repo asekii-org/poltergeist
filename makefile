@@ -39,6 +39,7 @@ stage:              ## Lay out the install tree in bin/ and share/ for packager 
 	strip $(BIN_PATH)
 	install -D -m 644 LICENSE $(DOC_PATH)/LICENSE
 	install -m 644 README.md $(DOC_PATH)/README.md
+	install -D -m 644 -t $(DOC_PATH)/guides guides/*.md
 
 stage-static:       ## Run stage with a static binary in an Alpine container (CONTAINER=podman|docker)
 	$(CONTAINER) run --rm --security-opt label=disable -v "$(abspath ..):$(abspath ..)" -w "$(CURDIR)" \
