@@ -134,7 +134,7 @@ opened afterwards land in the session. For child processes pass
   then fails "the window did not get the keyboard focus; CLASS has it".
   Steps `free-focus` and `unfocus` stop the taking back until `focus`:
   keys then reach a dock of the app (a quick terminal).
-- Cases file grammar (keys, steps, escapes) is in README.md "Cases file".
+- Cases file grammar (keys, steps, escapes) is in guides/harness.md "Cases file".
   Key `layout: LAYOUT [VARIANT]` types the case on that xkb layout (`key`
   and `type` name what the layout types: on `fr`, `key ctrl+q` presses
   the key in the place of A); sway mode only, other modes fail the case
@@ -164,7 +164,7 @@ opened afterwards land in the session. For child processes pass
 - `src/poltergeist/mcp/main.cr` builds `poltergeist-mcp` (stdio; `check`,
   `setup`, `watch`, `close`, `version`); `require "poltergeist/mcp"` +
   `Poltergeist::MCP.serve(input, output)` embeds it. Not loaded by
-  `require "poltergeist"`. Tools: README.md "MCP server".
+  `require "poltergeist"`. Tools: guides/mcp.md.
 - Everything under `Poltergeist::MCP` but `serve` is `:nodoc:`. Tools are
   data in `mcp/tools/*.cr` (a new one goes in a list there); input steps
   are the `STEPS` table in `mcp/tools/input.cr`; a kind of desktop is a
