@@ -1,0 +1,34 @@
+{
+  "name": "poltergeist",
+  "version": "0.7.0",
+  "description": "MCP server that runs, sees and drives Linux GUI programs in a headless Wayland session or the running KDE Plasma desktop",
+  "license": "MIT",
+  "formats": [
+    "tar.gz",
+    "run"
+  ],
+  "files": [
+    "bin/poltergeist-mcp",
+    "share/**"
+  ],
+  "entrypoint": "bin/poltergeist-mcp",
+  "excludes": [
+    ".git",
+    ".git/**",
+    "dist",
+    "dist/**"
+  ],
+  "dependencies": {
+    "bundle": false,
+    "files": []
+  },
+  "installer": {
+    "prefix": "/usr/local"
+  },
+  "actions": {
+    "pre-packaging": [
+      ["make", "stage-static"]
+    ],
+    "post-packaging": []
+  }
+}

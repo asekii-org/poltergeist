@@ -40,4 +40,4 @@ In Pi, `images.blockImages` must be false, or the model gets no screenshots.
 
 Crystal, `wayland-client`, `xkbcommon`, `sway` and `dbus-daemon`; live sessions need KDE Plasma 6 on Wayland and write access to `/dev/uinput` (usually the `input` group).
 
-The server is built from `POLTERGEIST_SOURCE`, else the checkout the plugin is in, else `~/.asekii-org/poltergeist`, else a clone, into `~/.local/share/poltergeist/bin/`.
+The server is built from `POLTERGEIST_SOURCE`, else the checkout the plugin is in, else `~/.asekii-org/poltergeist`, else a clone, into `~/.local/share/poltergeist/bin/`. Without that build, the plugin uses `poltergeist-mcp` on the `PATH`, such as one installed from a release's `.run` or `tar.gz`.

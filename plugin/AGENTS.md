@@ -23,7 +23,7 @@ The Claude Code and Pi plugin around the MCP server of this shard (`../src/polte
 - `claude/commands/*.md` are what runs where mods do not (`claude -p`).
 - Test: `bun run test` in the repository's root (Pi, then the Claude mod); `claude plugin eval plugin --mocks off --allow-real-servers --allow-tools ToolSearch 'mcp__plugin_poltergeist_poltergeist__*'` (paid model calls, opens headless sessions).
 - Gotchas:
-  - The server is built into `~/.local/share/poltergeist/bin/`, not the plugin: KWin allows screenshots per executable path, and the plugin's path changes with every version.
+  - The server is built into `~/.local/share/poltergeist/bin/`, not the plugin: KWin allows screenshots per executable path, and the plugin's path changes with every version. `tools/paths` falls back to `poltergeist-mcp` on the `PATH` (a packaged install).
   - Do not name a folder `bin/`: Claude Code puts it on the shell's `PATH`.
   - Claude opens a pane unasked only from 144 terminal columns; below that the mod hints at `/poltergeist:view` once. Pictures need kitty, Ghostty or (Claude) the desktop app.
   - Claude draws a row before the call's input has arrived: `summary` must not guess from a missing field.

@@ -1,6 +1,9 @@
 /docs/
 /lib/
 /bin/
+/share/
+/dist/
+/poltergeist-mcp
 /.shards/
 /plugin/.claude-plugin/types/
 /plugin/evals/results/
