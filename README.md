@@ -418,14 +418,18 @@ save:
 Plasma desktop over the Model Context Protocol (stdio): they start
 programs, look at screenshots, type, click and use the clipboard.
 
+Install a release's `poltergeist-X.Y.Z.run` (`--prefix ~/.local` for your account only) or build it:
+
 ```
-crystal build --release src/poltergeist/mcp/main.cr -o poltergeist-mcp
+make build               # or: crystal build --release src/poltergeist/mcp/main.cr -o poltergeist-mcp
 poltergeist-mcp          # serve on stdio
 poltergeist-mcp check    # what works on this machine
 poltergeist-mcp setup    # let this executable take live screenshots
 poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
 poltergeist-mcp close SOCKET [SESSION]  # close one of them
 ```
+
+`packager build .` builds the static release archives (`make stage-static` in an Alpine container, podman by default).
 
 `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` and `POLTERGEIST_LAYOUT` set the
 defaults of nested sessions; `POLTERGEIST_LIVE=off` refuses live ones.
