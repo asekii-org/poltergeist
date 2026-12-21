@@ -24,13 +24,14 @@ report *pace*.
 ## Stopping
 
 A real press of *stop* (nil for none) removes every device; later input
-raises `Poltergeist::Stopped`. Keyboards plugged in during the session
-count too. `close` releases everything and removes the devices.
+raises `Poltergeist::Stopped` (see [Errors](nested.md#errors)).
+Keyboards plugged in during the session count too. `close` releases
+everything and removes the devices.
 
 ## Devices
 
-- `keyboard`: as in nested sessions, with the compositor's keymap unless
-  `layout:` names another.
+- `keyboard`: as in [nested sessions](nested.md#keyboard), with the
+  compositor's keymap unless `layout:` names another.
 - `pointer`: `move_to` in workspace coordinates, `move_by`, `wheel`;
   `scroll`/`scroll_end` move two fingers on a touchpad of its own, about
   a pixel a unit.

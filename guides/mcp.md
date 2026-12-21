@@ -13,25 +13,25 @@ poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
 poltergeist-mcp close SOCKET [SESSION]  # close one of them
 ```
 
-| Variable                                     | Effect                         |
-|----------------------------------------------|--------------------------------|
-| `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT`    | nested session size            |
-| `POLTERGEIST_LAYOUT`                         | nested session keyboard layout |
-| `POLTERGEIST_LIVE=off`                       | refuses live sessions          |
+| Variable                                  | Effect                         |
+|-------------------------------------------|--------------------------------|
+| `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` | nested session size            |
+| `POLTERGEIST_LAYOUT`                      | nested session keyboard layout |
+| `POLTERGEIST_LIVE=off`                    | refuses live sessions          |
 
 ## Tools
 
-| Tool                                      | Does                                                                     |
-|-------------------------------------------|--------------------------------------------------------------------------|
-| `session_open`, `session_close`, `status` | opens a `nested` (default) or `live` session, closes it, lists them      |
-| `configure`                               | a nested session's layout or scale; runs a sway command                  |
-| `launch`, `program_log`, `program_stop`   | starts a program and waits for its window, shows its output, ends it     |
-| `windows`, `window`                       | lists windows; focuses, places, closes one or changes its state          |
-| `screenshot`                              | the desktop, a window or a region, once it holds still                   |
+| Tool                                      | Does                                                                        |
+|-------------------------------------------|-----------------------------------------------------------------------------|
+| `session_open`, `session_close`, `status` | opens a `nested` (default) or `live` session, closes it, lists them         |
+| `configure`                               | a nested session's layout or scale; runs a sway command                     |
+| `launch`, `program_log`, `program_stop`   | starts a program and waits for its window, shows its output, ends it        |
+| `windows`, `window`                       | lists windows; focuses, places, closes one or changes its state             |
+| `screenshot`                              | the desktop, a window or a region, once it holds still                      |
 | `input`                                   | steps: text, keys, clicks, drags, wheel, touchpad, touch, pen, input method |
-| `drop`                                    | drags files or text into a window (nested)                               |
-| `clipboard_read`, `clipboard_write`       | clipboard or primary selection, as text                                  |
-| `wait`                                    | a window opens, closes or gets focus; a program prints a text or ends    |
+| `drop`                                    | drags files or text into a window (nested)                                  |
+| `clipboard_read`, `clipboard_write`       | clipboard or primary selection, as text                                     |
+| `wait`                                    | a window opens, closes or gets focus; a program prints a text or ends       |
 
 Positions are logical desktop pixels, or pixels of the screenshot whose
 number is passed as `shot`. A nested session has its own D-Bus session

@@ -2,12 +2,16 @@
 
 Linux only. Pick the parts you need:
 
-| Part                  | Needs                                                                                |
-|-----------------------|--------------------------------------------------------------------------------------|
-| Shard, nested session | Crystal 1.22+, `wayland-client` and `xkbcommon` headers, `sway`                      |
-| Live session          | write access to `/dev/uinput`                                                        |
-| Harness, `kde` mode   | KDE Plasma 6 on Wayland, read access to `/dev/input/event*`, `kbuildsycoca6`         |
-| MCP server            | a release archive or a source build; `sway` and `dbus-daemon` for nested sessions    |
+| Part                  | Needs                                                                                                |
+|-----------------------|------------------------------------------------------------------------------------------------------|
+| Shard, nested session | [Crystal](https://crystal-lang.org/install/) 1.22+, `wayland-client` and `xkbcommon` headers, `sway` |
+| Live session          | [input devices](#input-devices)                                                                      |
+| Harness, `kde` mode   | KDE Plasma 6 on Wayland, [input devices](#input-devices), `kbuildsycoca6`                            |
+| MCP server, nested    | `sway`, `dbus-daemon`                                                                                |
+| MCP server, live      | KDE Plasma 6 on Wayland, [input devices](#input-devices), `poltergeist-mcp setup`                    |
+
+The repository is private: `shards install` and `gh release download`
+need GitHub access (`gh auth login`, then `gh auth setup-git`).
 
 ## System packages
 
@@ -29,12 +33,15 @@ Run `shards install`, then `require "poltergeist"`.
 
 ## Input devices
 
-Live sessions write `/dev/uinput`; the harness's `kde` mode reads
-`/dev/input/event*`. Both need the `input` group:
+Live sessions write `/dev/uinput`; the harness's `kde` mode also reads
+`/dev/input/event*`. Give the `input` group both and load `uinput` at
+boot:
 
 ```sh
-echo 'KERNEL=="uinput", MODE="0660", GROUP="input"' | sudo tee /etc/udev/rules.d/99-uinput.rules
-sudo udevadm control --reload && sudo udevadm trigger /dev/uinput
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"' \
+  | sudo tee /etc/udev/rules.d/99-uinput.rules
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger
 sudo usermod -aG input "$USER"   # log out and back in
 ```
 

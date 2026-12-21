@@ -36,14 +36,14 @@ on one headless output; `close` stops it. `Nested.open` wraps a block.
 `Nested.available?` tells whether sway is installed. `cursor: false`
 hides the pointer from screenshots.
 
-| Method                                     | Effect                                                           |
-|--------------------------------------------|------------------------------------------------------------------|
-| `display`, `env`                           | `WAYLAND_DISPLAY`, and the environment a child process needs     |
-| `export`                                   | sets that environment in this process                            |
-| `width`, `height`                          | output in logical pixels (`output_width`, `output_height`: buffer) |
-| `scale = 2.0`                              | output scale                                                     |
-| `command("floating enable")`               | runs a sway command                                              |
-| `layout("de", "nodeadkeys")`               | switches the keyboard's xkb layout                               |
+| Method                       | Effect                                                             |
+|------------------------------|--------------------------------------------------------------------|
+| `display`, `env`             | `WAYLAND_DISPLAY`, and the environment a child process needs       |
+| `export`                     | sets that environment in this process                              |
+| `width`, `height`            | output in logical pixels (`output_width`, `output_height`: buffer) |
+| `scale = 2.0`                | output scale                                                       |
+| `command("floating enable")` | runs a sway command                                                |
+| `layout("de", "nodeadkeys")` | switches the keyboard's xkb layout                                 |
 
 The newest window has keyboard focus. Sway tiles windows to fill the
 output unless they float.
@@ -64,14 +64,14 @@ Keys are `Poltergeist::Key`, named by US position (`:a`, `:digit1`,
 
 ## Pointer
 
-| Method                                              | Effect                                   |
-|-----------------------------------------------------|------------------------------------------|
-| `move_to(x, y)`, `move_by(dx, dy)`                  | absolute (logical pixels) or relative    |
-| `press(button)`, `release(button)`, `held?(button)` | one button                               |
-| `click(button = Left, count = 1)`                    | clicks in a row                          |
-| `wheel(dy:, dx:)`                                   | wheel notches; positive is down, right   |
+| Method                                              | Effect                                    |
+|-----------------------------------------------------|-------------------------------------------|
+| `move_to(x, y)`, `move_by(dx, dy)`                  | absolute (logical pixels) or relative     |
+| `press(button)`, `release(button)`, `held?(button)` | one button                                |
+| `click(button = Left, count = 1)`                   | clicks in a row                           |
+| `wheel(dy:, dx:)`                                   | wheel notches; positive is down, right    |
 | `scroll(dy:, dx:)`, `scroll_end`                    | touchpad pixels, then lifting the fingers |
-| `release_all`                                       | releases every button                    |
+| `release_all`                                       | releases every button                     |
 
 Buttons: `Left`, `Right`, `Middle`, `Back`, `Forward`.
 
@@ -79,12 +79,12 @@ Buttons: `Left`, `Right`, `Middle`, `Back`, `Forward`.
 
 `clipboard` and `primary_selection`:
 
-| Method                        | Effect                                   |
-|-------------------------------|------------------------------------------|
-| `text = "..."`                | offers text                              |
-| `set({"image/png" => bytes})` | offers bytes under chosen MIME types     |
-| `clear`                       | empties it                               |
-| `mimes`, `read(mime)`, `text` | contents; nil when empty or timed out    |
+| Method                        | Effect                                |
+|-------------------------------|---------------------------------------|
+| `text = "..."`                | offers text                           |
+| `set({"image/png" => bytes})` | offers bytes under chosen MIME types  |
+| `clear`                       | empties it                            |
+| `mimes`, `read(mime)`, `text` | contents; nil when empty or timed out |
 
 When the program under test owns the selection, pass a block that pumps
 its events:
@@ -111,12 +111,12 @@ Also `target` (accepted MIME type), `dropped?`, `cancelled?`.
 
 ## Input method
 
-| Method                                                     | Effect                         |
-|------------------------------------------------------------|--------------------------------|
-| `active?`                                                  | a text field takes input       |
-| `surrounding_text`, `cursor`, `anchor`, `purpose`, `hints` | what the field reports         |
-| `preedit(text, cursor_begin, cursor_end)`                  | composing text; `""` clears it |
-| `commit(text)`                                             | inserts text                   |
+| Method                                                     | Effect                          |
+|------------------------------------------------------------|---------------------------------|
+| `active?`                                                  | a text field takes input        |
+| `surrounding_text`, `cursor`, `anchor`, `purpose`, `hints` | what the field reports          |
+| `preedit(text, cursor_begin, cursor_end)`                  | composing text; `""` clears it  |
+| `commit(text)`                                             | inserts text                    |
 | `delete_surrounding(before:, after:)`                      | deletes bytes around the cursor |
 
 State the program reports changes only after it took its events.
