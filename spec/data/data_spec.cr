@@ -1,4 +1,4 @@
-require "./spec_helper"
+require "../spec_helper"
 
 describe "Poltergeist::Nested data" do
   it "sets and reads the clipboard and the primary selection" do
