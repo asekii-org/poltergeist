@@ -8,17 +8,18 @@ module Poltergeist
   # Only waiting for the socket happens outside the lock.
   private class Agent
     getter client : Client
-    @lock = Thread::Mutex.new
+    @lock = Mutex.new
     @closing = false
     @failed = false
-    @thread : Thread?
+    @thread : Fiber::ExecutionContext::Isolated?
     @wake_read : Int32
     @wake_write : Int32
 
     def initialize(display : String)
       @client = Client.new(display)
       @wake_read, @wake_write = Fd.pipe
-      @thread = Thread.new("poltergeist") { run }
+      # Not a plain Thread: only a fiber can wait for the locks in wayland.
+      @thread = Fiber::ExecutionContext::Isolated.new("poltergeist") { run }
     end
 
     # Runs the block with the lock held, then sends its requests.
@@ -118,7 +119,7 @@ module Poltergeist
       @thread = nil
       @lock.synchronize { @closing = true }
       LibC.write(@wake_write, "x", 1)
-      thread.join
+      thread.wait
       LibC.close(@wake_read)
       LibC.close(@wake_write)
       @client.close
