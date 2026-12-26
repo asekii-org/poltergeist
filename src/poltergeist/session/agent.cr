@@ -5,6 +5,7 @@ module Poltergeist
   #
   # Event handlers run on the agent thread with the lock held; the main
   # thread takes the lock around every request it makes on this connection.
+  # Only waiting for the socket happens outside the lock.
   private class Agent
     getter client : Client
     @lock = Thread::Mutex.new
@@ -22,12 +23,12 @@ module Poltergeist
 
     # Runs the block with the lock held, then sends its requests.
     def lock(& : -> T) : T forall T
-      result = @lock.synchronize do
+      @lock.synchronize do
         raise Error.new("the compositor closed the connection") if @failed
-        yield
+        result = yield
+        @client.flush
+        result
       end
-      @client.flush
-      result
     end
 
     # Waits until the block returns true, running *pump* in between;
@@ -48,12 +49,10 @@ module Poltergeist
     # Waits until the compositor has handled every request sent so far.
     def sync(timeout : Time::Span = 2.seconds, pump : Proc(Nil)? = nil) : Nil
       done = false
-      callback = lock do
-        Wayland::WlDisplay.new(@client.to_unsafe).sync.on_event { done = true }
+      lock do
+        @client.display.sync(@client.queue) { |_, _, _, _, _, _| done = true }
       end
       raise Error.new("the compositor did not answer within #{timeout}") unless await(timeout, pump) { done }
-    ensure
-      lock { callback.try &.destroy } unless @failed
     end
 
     # Passes the write end of a new pipe to the block, which asks a data
@@ -71,32 +70,46 @@ module Poltergeist
     end
 
     private def run : Nil
-      display = @client.to_unsafe
-      until @lock.synchronize { @closing || @failed }
-        until Wayland::LibWayland.wl_display_prepare_read(display) == 0
-          dispatch(display)
-        end
-        Wayland::LibWayland.wl_display_flush(display)
+      while guard = prepare
         fds = StaticArray[LibSys::PollFd.new(fd: @client.fd, events: LibSys::POLLIN),
           LibSys::PollFd.new(fd: @wake_read, events: LibSys::POLLIN)]
         ready = LibSys.ppoll(fds.to_unsafe, 2, ::Pointer(LibC::Timespec).null, ::Pointer(Void).null)
-        if ready > 0 && fds[0].revents != 0
-          fail if Wayland::LibWayland.wl_display_read_events(display) < 0
-        else
-          Wayland::LibWayland.wl_display_cancel_read(display)
+        receive_events(guard, ready > 0 && fds[0].revents != 0)
+      end
+    end
+
+    # Dispatches what has arrived and starts the next read; returns nil when
+    # the thread is to end.
+    private def prepare : Wayland::ReadEventsGuard?
+      guarded do
+        until @closing || @failed
+          @client.flush
+          if guard = @client.prepare_read
+            return guard
+          end
+          @client.dispatch
         end
-        dispatch(display)
+      end
+      nil
+    end
+
+    private def receive_events(guard : Wayland::ReadEventsGuard, readable : Bool) : Nil
+      guarded do
+        readable ? guard.read : guard.close
+        @client.dispatch
       end
     end
 
-    private def dispatch(display : Void*) : Nil
+    # Runs the block with the lock held. An error ends the connection, since
+    # nothing on this thread could handle it.
+    private def guarded(&) : Nil
       @lock.synchronize do
-        fail if !@failed && Wayland::LibWayland.wl_display_dispatch_pending(display) < 0
+        begin
+          yield
+        rescue
+          @failed = true
+        end
       end
-    end
-
-    private def fail : Nil
-      @failed = true
     end
 
     # Stops the thread and disconnects.

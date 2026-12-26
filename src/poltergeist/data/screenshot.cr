@@ -62,30 +62,29 @@ module Poltergeist
     XBGR8888 = 0x34324258_u32
     ABGR8888 = 0x34324241_u32
 
-    @manager : Wayland::ZwlrScreencopyManagerV1
-    @shm : Wayland::WlShm
-    @output : Wayland::WlOutput
+    @manager : Wayland::Protocol::ZwlrScreencopyManagerV1
+    @shm : Wayland::Protocol::WlShm
+    @output : Wayland::Protocol::WlOutput
 
     def initialize(@client : Client)
-      @manager = @client.bind(Wayland::ZwlrScreencopyManagerV1)
-      @shm = @client.bind(Wayland::WlShm)
-      @output = @client.bind(Wayland::WlOutput)
+      @manager = @client.bind(Wayland::Protocol::ZwlrScreencopyManagerV1)
+      @shm = @client.bind(Wayland::Protocol::WlShm)
+      @output = @client.bind(Wayland::Protocol::WlOutput)
     end
 
     # ameba:disable Metrics/CyclomaticComplexity
     def take(timeout : Time::Span) : Screenshot
       format = width = height = stride = 0_u32
       inverted = ready = failed = false
-      frame = @manager.capture_output(0, @output)
-      frame.on_event do |opcode, args|
-        case opcode
-        when Wayland::ZwlrScreencopyFrameV1::ON_BUFFER
-          if format_supported?(args[0].u) && width == 0
-            format, width, height, stride = args[0].u, args[1].u, args[2].u, args[3].u
+      frame = @manager.capture_output(0, @output, @client.queue) do |_, _, event|
+        case event
+        when Wayland::Protocol::ZwlrScreencopyFrameV1::Event::Buffer
+          if format_supported?(event.format.raw) && width == 0
+            format, width, height, stride = event.format.raw, event.width, event.height, event.stride
           end
-        when Wayland::ZwlrScreencopyFrameV1::ON_FLAGS  then inverted = args[0].u & 1 != 0
-        when Wayland::ZwlrScreencopyFrameV1::ON_READY  then ready = true
-        when Wayland::ZwlrScreencopyFrameV1::ON_FAILED then failed = true
+        when Wayland::Protocol::ZwlrScreencopyFrameV1::Event::Flags  then inverted = event.flags.raw & 1 != 0
+        when Wayland::Protocol::ZwlrScreencopyFrameV1::Event::Ready  then ready = true
+        when Wayland::Protocol::ZwlrScreencopyFrameV1::Event::Failed then failed = true
         end
       end
       @client.roundtrip
@@ -94,8 +93,9 @@ module Poltergeist
       fd = Fd.memory("poltergeist-screenshot", size)
       memory = LibC.mmap(nil, size, LibC::PROT_READ | LibC::PROT_WRITE, LibC::MAP_SHARED, fd, 0)
       raise Error.new("cannot map a memory file: #{Errno.value.message}") if memory == LibC::MAP_FAILED
-      pool = @shm.create_pool(fd, size)
-      buffer = pool.create_buffer(0, width.to_i32, height.to_i32, stride.to_i32, format)
+      pool = @shm.create_pool(fd, size, Wayland::NoopData.new)
+      buffer = pool.create_buffer(0, width.to_i32, height.to_i32, stride.to_i32,
+        Wayland::Protocol::WlShm::Format.from_value(format), Wayland::NoopData.new)
       begin
         frame.copy(buffer)
         deadline = Time.instant + timeout

@@ -22,7 +22,7 @@ module Poltergeist
       Ask  = 4
     end
 
-    @source : Wayland::WlDataSource
+    @source : Wayland::Protocol::WlDataSource
     @target : String?
     @action = Actions::None
     @dropped = false
@@ -33,42 +33,39 @@ module Poltergeist
     protected def initialize(@agent : Agent, @overlay : Overlay, @pointer : Pointer, data : Hash(String, Bytes),
                              actions : Actions)
       @source = @agent.lock do
-        source = @overlay.manager.create_data_source
+        source = @overlay.manager.create_data_source(@agent.client.queue) do |_, proxy, event|
+          handle(proxy, event, data)
+        end
         data.each_key { |mime| source.offer(mime) }
-        source.set_actions(actions.value) if source.version >= 3
-        source.on_event { |opcode, args| event(opcode, args, data) }
+        source.set_actions(Wayland::Protocol::WlDataDeviceManager::DndAction.new(actions.value)) if source.version >= 3
         @overlay.start(source)
         source
       end
       @agent.sync
     end
 
-    private def event(opcode : UInt32, args : Wayland::Args, data : Hash(String, Bytes)) : Nil
-      case opcode
-      when Wayland::WlDataSource::ON_TARGET
-        @target = Wayland.string(args, 0)
-      when Wayland::WlDataSource::ON_SEND
-        fd = args[1].h
-        if bytes = data[Wayland.string(args, 0) || ""]?
-          Fd.send(fd, bytes)
-        else
-          LibC.close(fd)
-        end
-      when Wayland::WlDataSource::ON_ACTION
-        @action = Actions.new(args[0].u)
-      when Wayland::WlDataSource::ON_DND_DROP_PERFORMED
+    private def handle(source : Wayland::Protocol::WlDataSource, event : Wayland::Protocol::WlDataSource::Event,
+                       data : Hash(String, Bytes)) : Nil
+      case event
+      when Wayland::Protocol::WlDataSource::Event::Target
+        @target = event.mime_type
+      when Wayland::Protocol::WlDataSource::Event::Send
+        Fd.answer(event.fd, data[event.mime_type]?)
+      when Wayland::Protocol::WlDataSource::Event::Action
+        @action = Actions.new(event.dnd_action.raw)
+      when Wayland::Protocol::WlDataSource::Event::DndDropPerformed
         @dropped = true
-      when Wayland::WlDataSource::ON_DND_FINISHED
+      when Wayland::Protocol::WlDataSource::Event::DndFinished
         @finished = true
-        finish
-      when Wayland::WlDataSource::ON_CANCELLED
+        finish(source)
+      when Wayland::Protocol::WlDataSource::Event::Cancelled
         @cancelled = true
-        finish
+        finish(source)
       end
     end
 
-    private def finish : Nil
-      @source.destroy
+    private def finish(source : Wayland::Protocol::WlDataSource) : Nil
+      source.destroy
       @overlay.close
     end
 
@@ -85,7 +82,7 @@ module Poltergeist
 
     # Ends the drag without dropping.
     def cancel : Nil
-      @agent.lock { finish } unless done?
+      @agent.lock { finish(@source) } unless done?
       release
     end
 
@@ -140,14 +137,14 @@ module Poltergeist
   # An invisible layer surface over the whole output that takes one button
   # press, so the agent connection has the serial a drag needs.
   private class Overlay
-    getter manager : Wayland::WlDataDeviceManager
-    @compositor : Wayland::WlCompositor
-    @device : Wayland::WlDataDevice
-    @pointer : Wayland::WlPointer
-    @surface : Wayland::WlSurface
-    @layer : Wayland::ZwlrLayerSurfaceV1
-    @pool : Wayland::WlShmPool?
-    @buffer : Wayland::WlBuffer?
+    getter manager : Wayland::Protocol::WlDataDeviceManager
+    @compositor : Wayland::Protocol::WlCompositor
+    @device : Wayland::Protocol::WlDataDevice
+    @pointer : Wayland::Protocol::WlPointer
+    @surface : Wayland::Protocol::WlSurface
+    @layer : Wayland::Protocol::ZwlrLayerSurfaceV1
+    @pool : Wayland::Protocol::WlShmPool?
+    @buffer : Wayland::Protocol::WlBuffer?
     @configure : {UInt32, UInt32, UInt32}?
     @entered = false
     @serial : UInt32?
@@ -156,38 +153,40 @@ module Poltergeist
     def initialize(@agent : Agent)
       @manager, @compositor, @device, @pointer, @surface, @layer = @agent.lock do
         client = @agent.client
-        seat = client.bind(Wayland::WlSeat)
-        manager = client.bind(Wayland::WlDataDeviceManager)
-        compositor = client.bind(Wayland::WlCompositor)
-        pointer = seat.get_pointer
-        surface = compositor.create_surface
-        layer = client.bind(Wayland::ZwlrLayerShellV1).get_layer_surface(surface, nil, 3_u32, "poltergeist")
-        layer.set_anchor(15_u32)
+        seat = client.bind(Wayland::Protocol::WlSeat)
+        manager = client.bind(Wayland::Protocol::WlDataDeviceManager)
+        compositor = client.bind(Wayland::Protocol::WlCompositor)
+        surface = compositor.create_surface(Wayland::NoopData.new)
+        pointer = seat.get_pointer(client.queue) { |_, _, event| pointer_event(event, surface) }
+        layer = client.bind(Wayland::Protocol::ZwlrLayerShellV1).get_layer_surface(surface, nil,
+          Wayland::Protocol::ZwlrLayerShellV1::Layer::Overlay, "poltergeist", client.queue) do |_, _, event|
+          if event.is_a?(Wayland::Protocol::ZwlrLayerSurfaceV1::Event::Configure)
+            @configure = {event.serial, event.width, event.height}
+          end
+        end
+        layer.set_anchor(Wayland::Protocol::ZwlrLayerSurfaceV1::Anchor.new(15_u32))
         layer.set_size(0_u32, 0_u32)
         layer.set_exclusive_zone(-1)
-        layer.set_keyboard_interactivity(0_u32)
+        layer.set_keyboard_interactivity(Wayland::Protocol::ZwlrLayerSurfaceV1::KeyboardInteractivity::None)
         surface.commit
-        {manager, compositor, manager.get_data_device(seat), pointer, surface, layer}
-      end
-      @agent.lock do
-        @pointer.on_event { |opcode, args| pointer_event(opcode, args) }
-        @layer.on_event do |opcode, args|
-          @configure = {args[0].u, args[1].u, args[2].u} if opcode == Wayland::ZwlrLayerSurfaceV1::ON_CONFIGURE
-        end
+        # A drag over the surface announces offers, which nothing here reads.
+        ignore = ->(_opcode : UInt16, _queue : Wayland::QueueHandle(Client)) { Wayland::NoopData.new.as(Wayland::ObjectData) }
+        device = manager.get_data_device(seat, client.queue, child_factory: ignore) { }
+        {manager, compositor, device, pointer, surface, layer}
       end
       raise Error.new("the compositor did not configure the drag surface") unless @agent.await(2.seconds, nil) { !@configure.nil? }
       @agent.lock { @configure.try { |configure| show(*configure) } }
       @agent.sync
     end
 
-    private def pointer_event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::WlPointer::ON_ENTER
-        @entered = args[1].o == @surface.to_unsafe
-      when Wayland::WlPointer::ON_LEAVE
+    private def pointer_event(event : Wayland::Protocol::WlPointer::Event, surface : Wayland::Protocol::WlSurface) : Nil
+      case event
+      when Wayland::Protocol::WlPointer::Event::Enter
+        @entered = event.surface == surface
+      when Wayland::Protocol::WlPointer::Event::Leave
         @entered = false
-      when Wayland::WlPointer::ON_BUTTON
-        @serial = args[0].u if args[3].u == 1 && @entered
+      when Wayland::Protocol::WlPointer::Event::Button
+        @serial = event.serial if event.state.raw == 1 && @entered
       end
     end
 
@@ -198,12 +197,13 @@ module Poltergeist
       size = stride * height.to_i32
       fd = Fd.memory("poltergeist-drag", size)
       begin
-        pool = @agent.client.bind(Wayland::WlShm).create_pool(fd, size)
+        pool = @agent.client.bind(Wayland::Protocol::WlShm).create_pool(fd, size, Wayland::NoopData.new)
       ensure
         LibC.close(fd)
       end
       @pool = pool
-      @buffer = buffer = pool.create_buffer(0, width.to_i32, height.to_i32, stride, 0_u32)
+      @buffer = buffer = pool.create_buffer(0, width.to_i32, height.to_i32, stride,
+        Wayland::Protocol::WlShm::Format::Argb8888, Wayland::NoopData.new)
       @surface.attach(buffer, 0, 0)
       @surface.damage_buffer(0, 0, width.to_i32, height.to_i32)
       @surface.commit
@@ -221,10 +221,10 @@ module Poltergeist
 
     # Starts dragging *source* and lets the pointer through to what is
     # under the surface.
-    def start(source : Wayland::WlDataSource) : Nil
+    def start(source : Wayland::Protocol::WlDataSource) : Nil
       serial = @serial || raise Error.new("the drag has no button press")
       @device.start_drag(source, @surface, nil, serial)
-      region = @compositor.create_region
+      region = @compositor.create_region(Wayland::NoopData.new)
       @surface.set_input_region(region)
       @surface.commit
       region.destroy

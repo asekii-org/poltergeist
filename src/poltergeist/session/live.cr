@@ -122,52 +122,61 @@ module Poltergeist
       raise ex
     end
 
+    # What the compositor told about an output so far.
+    private class Output
+      property name : String
+      property x = 0
+      property y = 0
+      property width = 0
+      property height = 0
+
+      def initialize(@name)
+      end
+    end
+
     # Returns the screens of the workspace.
     protected def self.screens(client : Client) : Array(Screen)
-      manager = client.bind(Wayland::ZxdgOutputManagerV1) if client.has?(Wayland::ZxdgOutputManagerV1)
-      screens = client.bind_all(Wayland::WlOutput).map_with_index do |output, index|
-        name = "output-#{index}"
-        x = y = width = height = 0
-        output.on_event do |opcode, args|
-          case opcode
-          when Wayland::WlOutput::ON_MODE
-            width, height = args[1].i, args[2].i if manager.nil? && args[0].u & 1 != 0
-          when Wayland::WlOutput::ON_NAME
-            name = Wayland.string(args, 0) || name
-          end
+      manager = client.bind(Wayland::Protocol::ZxdgOutputManagerV1) if client.has?(Wayland::Protocol::ZxdgOutputManagerV1)
+      outputs = [] of Output
+      proxies = client.bind_all(Wayland::Protocol::WlOutput) do |index, event|
+        output = outputs[index]
+        case event
+        when Wayland::Protocol::WlOutput::Event::Mode
+          output.width, output.height = event.width, event.height if manager.nil? && event.flags.raw & 1 != 0
+        when Wayland::Protocol::WlOutput::Event::Name
+          output.name = event.name
         end
-        if manager
-          details = manager.get_xdg_output(output)
-          details.on_event do |opcode, args|
-            case opcode
-            when Wayland::ZxdgOutputV1::ON_LOGICAL_POSITION then x, y = args[0].i, args[1].i
-            when Wayland::ZxdgOutputV1::ON_LOGICAL_SIZE     then width, height = args[0].i, args[1].i
-            end
-          end
-        end
-        client.roundtrip
-        client.roundtrip
-        Screen.new(name, x, y, width, height)
       end
+      proxies.each_with_index do |proxy, index|
+        outputs << (output = Output.new("output-#{index}"))
+        manager.try &.get_xdg_output(proxy, client.queue) do |_, _, event|
+          case event
+          when Wayland::Protocol::ZxdgOutputV1::Event::LogicalPosition then output.x, output.y = event.x, event.y
+          when Wayland::Protocol::ZxdgOutputV1::Event::LogicalSize     then output.width, output.height = event.width, event.height
+          end
+        end
+      end
+      client.roundtrip
+      client.roundtrip
+      screens = outputs.map { |output| Screen.new(output.name, output.x, output.y, output.width, output.height) }
       raise Error.new("the compositor shows no screens") if screens.empty?
       screens
     end
 
     # Returns the keymap the compositor gives keyboards of its seat.
     protected def self.keymap(client : Client) : Keymap
-      keyboard = client.bind(Wayland::WlSeat).get_keyboard
       text = nil
-      keyboard.on_event do |opcode, args|
-        next unless opcode == Wayland::WlKeyboard::ON_KEYMAP
-        fd, size = args[1].h, args[2].u
-        if args[0].u == 1
-          data = LibC.mmap(nil, size, LibC::PROT_READ, LibC::MAP_PRIVATE, fd, 0)
+      keyboard = client.bind(Wayland::Protocol::WlSeat).get_keyboard(client.queue) do |_, _, event|
+        next unless event.is_a?(Wayland::Protocol::WlKeyboard::Event::Keymap)
+        size = event.size
+        if event.format.raw == 1
+          data = LibC.mmap(nil, size, LibC::PROT_READ, LibC::MAP_PRIVATE, event.fd.fd, 0)
           unless data == LibC::MAP_FAILED
             text = String.new(data.as(UInt8*), size).rstrip('\0')
             LibC.munmap(data, size)
           end
         end
-        LibC.close(fd)
+        event.fd.close
       end
       client.roundtrip
       client.roundtrip
@@ -267,7 +276,7 @@ module Poltergeist
     private def data_control : WlrDataControl | ExtDataControl
       @data_control ||= begin
         agent = @agent ||= Agent.new(@display)
-        if agent.client.has?(Wayland::ExtDataControlManagerV1)
+        if agent.client.has?(Wayland::Protocol::ExtDataControlManagerV1)
           ExtDataControl.new(agent)
         else
           WlrDataControl.new(agent)

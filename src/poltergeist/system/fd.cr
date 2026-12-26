@@ -48,6 +48,14 @@ module Poltergeist
       LibC.close(fd)
     end
 
+    # Sends *bytes* to *file*, which a program gave for them, and closes it;
+    # nil only closes it.
+    def self.answer(file : IO::FileDescriptor, bytes : Bytes?) : Nil
+      # The descriptor is closed here, so the IO must not close a reused one.
+      file.close_on_finalize = false
+      bytes ? send(file.fd, bytes) : LibC.close(file.fd)
+    end
+
     # Reads *fd* to its end and closes it, running *pump* while it waits;
     # returns nil after *timeout*.
     def self.receive(fd : Int32, timeout : Time::Span, pump : Proc(Nil)?) : Bytes?

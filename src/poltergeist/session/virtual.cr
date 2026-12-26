@@ -9,12 +9,12 @@ module Poltergeist
 
   # A keyboard made with zwp_virtual_keyboard_v1.
   private class VirtualKeyboard < Keyboard
-    @device : Wayland::ZwpVirtualKeyboardV1
+    @device : Wayland::Protocol::ZwpVirtualKeyboardV1
     @state : Void*
 
-    def initialize(@client : Client, seat : Wayland::WlSeat, keymap : Keymap)
+    def initialize(@client : Client, seat : Wayland::Protocol::WlSeat, keymap : Keymap)
       super(keymap)
-      @device = @client.bind(Wayland::ZwpVirtualKeyboardManagerV1).create_virtual_keyboard(seat)
+      @device = @client.bind(Wayland::Protocol::ZwpVirtualKeyboardManagerV1).create_virtual_keyboard(seat, Wayland::NoopData.new)
       @state = LibXkb.xkb_state_new(keymap.to_unsafe)
       upload(keymap.text)
       @client.roundtrip
@@ -40,7 +40,7 @@ module Poltergeist
           file << text
           file.write_byte(0_u8)
         end
-        @device.keymap(LibXkb::KEYMAP_FORMAT_TEXT_V1.to_u32, fd, (text.bytesize + 1).to_u32)
+        @device.keymap(Wayland::Protocol::WlKeyboard::KeymapFormat::XkbV1, fd, (text.bytesize + 1).to_u32)
       ensure
         LibC.close(fd)
       end
@@ -68,20 +68,20 @@ module Poltergeist
     # Absolute positions are sent in 1/256 pixels.
     SUBPIXEL = 256
 
-    WHEEL  = 0_u32
-    FINGER = 1_u32
+    WHEEL  = Wayland::Protocol::WlPointer::AxisSource::Wheel
+    FINGER = Wayland::Protocol::WlPointer::AxisSource::Finger
 
-    VERTICAL   = 0_u32
-    HORIZONTAL = 1_u32
+    VERTICAL   = Wayland::Protocol::WlPointer::Axis::VerticalScroll
+    HORIZONTAL = Wayland::Protocol::WlPointer::Axis::HorizontalScroll
 
     # Value of one wheel notch, as libinput reports it.
     NOTCH = 15.0
 
     property extent : {Int32, Int32}
-    @device : Wayland::ZwlrVirtualPointerV1
+    @device : Wayland::Protocol::ZwlrVirtualPointerV1
 
-    def initialize(@client : Client, seat : Wayland::WlSeat, @extent : {Int32, Int32})
-      @device = @client.bind(Wayland::ZwlrVirtualPointerManagerV1).create_virtual_pointer(seat)
+    def initialize(@client : Client, seat : Wayland::Protocol::WlSeat, @extent : {Int32, Int32})
+      @device = @client.bind(Wayland::Protocol::ZwlrVirtualPointerManagerV1).create_virtual_pointer(seat, Wayland::NoopData.new)
       @client.roundtrip
     end
 
@@ -98,7 +98,8 @@ module Poltergeist
     end
 
     protected def send_button(button : Button, pressed : Bool) : Nil
-      @device.button(Poltergeist.timestamp, button.value.to_u32, pressed ? 1_u32 : 0_u32)
+      state = pressed ? Wayland::Protocol::WlPointer::ButtonState::Pressed : Wayland::Protocol::WlPointer::ButtonState::Released
+      @device.button(Poltergeist.timestamp, button.value.to_u32, state)
       frame
     end
 

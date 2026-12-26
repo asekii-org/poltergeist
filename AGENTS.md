@@ -13,7 +13,7 @@ development_dependencies:
     github: asekii-org/poltergeist
 ```
 
-Needs system libs `wayland-client`, `xkbcommon`; `sway` on the `PATH`
+Needs system libs `wayland-client` (loaded at run time), `xkbcommon`; `sway` on the `PATH`
 for `Nested`; write access to `/dev/uinput` (group `input`) for `Live`.
 `require "poltergeist"`; everything is under `Poltergeist`.
 
