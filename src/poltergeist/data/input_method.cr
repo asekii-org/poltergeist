@@ -48,32 +48,33 @@ module Poltergeist
     private record State, active : Bool = false, text : String? = nil, cursor : Int32 = 0, anchor : Int32 = 0,
       purpose : Purpose = Purpose::Normal, hints : Hints = Hints::None
 
-    @proxy : Wayland::ZwpInputMethodV2
+    @proxy : Wayland::Protocol::ZwpInputMethodV2
     @state = State.new
     @pending = State.new
     @serial = 0_u32
     @unavailable = false
 
     protected def initialize(@client : Client)
-      @proxy = @client.bind(Wayland::ZwpInputMethodManagerV2).get_input_method(@client.bind(Wayland::WlSeat))
-      @proxy.on_event { |opcode, args| event(opcode, args) }
+      seat = @client.bind(Wayland::Protocol::WlSeat)
+      @proxy = @client.bind(Wayland::Protocol::ZwpInputMethodManagerV2)
+        .get_input_method(seat, @client.queue) { |_, _, event| handle(event) }
       @client.roundtrip
     end
 
-    private def event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Wayland::ZwpInputMethodV2::ON_ACTIVATE
+    private def handle(event : Wayland::Protocol::ZwpInputMethodV2::Event) : Nil
+      case event
+      when Wayland::Protocol::ZwpInputMethodV2::Event::Activate
         @pending = State.new(active: true)
-      when Wayland::ZwpInputMethodV2::ON_DEACTIVATE
+      when Wayland::Protocol::ZwpInputMethodV2::Event::Deactivate
         @pending = State.new
-      when Wayland::ZwpInputMethodV2::ON_SURROUNDING_TEXT
-        @pending = @pending.copy_with(text: Wayland.string(args, 0), cursor: args[1].u.to_i32, anchor: args[2].u.to_i32)
-      when Wayland::ZwpInputMethodV2::ON_CONTENT_TYPE
-        @pending = @pending.copy_with(hints: Hints.new(args[0].u), purpose: Purpose.new(args[1].u))
-      when Wayland::ZwpInputMethodV2::ON_DONE
+      when Wayland::Protocol::ZwpInputMethodV2::Event::SurroundingText
+        @pending = @pending.copy_with(text: event.text, cursor: event.cursor.to_i32, anchor: event.anchor.to_i32)
+      when Wayland::Protocol::ZwpInputMethodV2::Event::ContentType
+        @pending = @pending.copy_with(hints: Hints.new(event.hint.raw), purpose: Purpose.new(event.purpose.raw))
+      when Wayland::Protocol::ZwpInputMethodV2::Event::Done
         @serial &+= 1
         @state = @pending
-      when Wayland::ZwpInputMethodV2::ON_UNAVAILABLE
+      when Wayland::Protocol::ZwpInputMethodV2::Event::Unavailable
         @unavailable = true
       end
     end

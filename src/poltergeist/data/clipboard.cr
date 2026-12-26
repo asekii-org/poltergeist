@@ -77,19 +77,15 @@ module Poltergeist
   # under two names.
   private class DataControl(Manager, Device, Source, OfferProxy)
     private class Offer(T)
-      getter proxy : T
+      property! proxy : T
       getter mimes = [] of String
-
-      def initialize(@proxy : T)
-        @proxy.on_event do |opcode, args|
-          @mimes << (Wayland.string(args, 0) || "") if opcode == T::ON_OFFER
-        end
-      end
     end
 
     @manager : Manager
     @device : Device
-    @offers = {} of Void* => Offer(OfferProxy)
+    # Offers whose announcement is still queued, oldest first.
+    @announced = Deque(Offer(OfferProxy)).new
+    @offers = [] of Offer(OfferProxy)
     @selection : Offer(OfferProxy)?
     @primary_selection : Offer(OfferProxy)?
     @sources = {} of Bool => Source
@@ -98,27 +94,40 @@ module Poltergeist
       @manager, @device = @agent.lock do
         client = @agent.client
         manager = client.bind(Manager)
-        device = manager.get_data_device(client.bind(Wayland::WlSeat))
-        device.on_event { |opcode, args| event(opcode, args) }
+        announce = ->(_opcode : UInt16, queue : Wayland::QueueHandle(Client)) { announce(queue) }
+        device = manager.get_data_device(client.bind(Wayland::Protocol::WlSeat), client.queue,
+          child_factory: announce) { |_, _, event| handle(event) }
         {manager, device}
       end
       @agent.sync
     end
 
-    private def event(opcode : UInt32, args : Wayland::Args) : Nil
-      case opcode
-      when Device::ON_DATA_OFFER
-        @offers[args[0].o] = Offer(OfferProxy).new(OfferProxy.new(args[0].o))
-      when Device::ON_SELECTION
-        @selection = adopt(args[0].o, @selection)
-      when Device::ON_PRIMARY_SELECTION
-        @primary_selection = adopt(args[0].o, @primary_selection)
+    # Returns the handler of an offer the compositor is about to announce.
+    private def announce(queue : Wayland::QueueHandle(Client)) : Wayland::ObjectData
+      offer = Offer(OfferProxy).new
+      @announced << offer
+      queue.make_data(OfferProxy, OfferProxy::Event, nil) do |_, _, event|
+        offer.mimes << event.mime_type if event.is_a?(OfferProxy::Event::Offer)
+      end.as(Wayland::ObjectData)
+    end
+
+    private def handle(event : Device::Event) : Nil
+      case event
+      when Device::Event::DataOffer
+        offer = @announced.shift
+        offer.proxy = event.id
+        @offers << offer
+      when Device::Event::Selection
+        @selection = adopt(event.id, @selection)
+      when Device::Event::PrimarySelection
+        @primary_selection = adopt(event.id, @primary_selection)
       end
     end
 
-    private def adopt(pointer : Void*, old : Offer(OfferProxy)?) : Offer(OfferProxy)?
+    private def adopt(proxy : OfferProxy?, old : Offer(OfferProxy)?) : Offer(OfferProxy)?
       old.try &.proxy.destroy
-      @offers.delete(pointer) unless pointer.null?
+      return unless proxy
+      @offers.index(&.proxy.==(proxy)).try { |index| @offers.delete_at(index) }
     end
 
     def set(primary : Bool, data : Hash(String, Bytes)?) : Nil
@@ -130,22 +139,16 @@ module Poltergeist
     end
 
     private def source(primary : Bool, data : Hash(String, Bytes)) : Source
-      source = @manager.create_data_source
-      data.each_key { |mime| source.offer(mime) }
-      source.on_event do |opcode, args|
-        case opcode
-        when Source::ON_SEND
-          fd = args[1].h
-          if bytes = data[Wayland.string(args, 0) || ""]?
-            Fd.send(fd, bytes)
-          else
-            LibC.close(fd)
-          end
-        when Source::ON_CANCELLED
-          @sources.delete(primary) if @sources[primary]?.same?(source)
-          source.destroy
+      source = @manager.create_data_source(@agent.client.queue) do |_, proxy, event|
+        case event
+        when Source::Event::Send
+          Fd.answer(event.fd, data[event.mime_type]?)
+        when Source::Event::Cancelled
+          @sources.delete(primary) if @sources[primary]? == proxy
+          proxy.destroy
         end
       end
+      data.each_key { |mime| source.offer(mime) }
       @sources[primary] = source
     end
 
@@ -176,8 +179,12 @@ module Poltergeist
     end
   end
 
-  private alias WlrDataControl = DataControl(Wayland::ZwlrDataControlManagerV1, Wayland::ZwlrDataControlDeviceV1,
-                                             Wayland::ZwlrDataControlSourceV1, Wayland::ZwlrDataControlOfferV1)
-  private alias ExtDataControl = DataControl(Wayland::ExtDataControlManagerV1, Wayland::ExtDataControlDeviceV1,
-                                             Wayland::ExtDataControlSourceV1, Wayland::ExtDataControlOfferV1)
+  private alias WlrDataControl = DataControl(
+    Wayland::Protocol::ZwlrDataControlManagerV1, Wayland::Protocol::ZwlrDataControlDeviceV1,
+    Wayland::Protocol::ZwlrDataControlSourceV1, Wayland::Protocol::ZwlrDataControlOfferV1,
+  )
+  private alias ExtDataControl = DataControl(
+    Wayland::Protocol::ExtDataControlManagerV1, Wayland::Protocol::ExtDataControlDeviceV1,
+    Wayland::Protocol::ExtDataControlSourceV1, Wayland::Protocol::ExtDataControlOfferV1,
+  )
 end

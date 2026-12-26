@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.8.0] - 2026-12-26
+
+### Added
+
+- build on wayland 0.9
+
 ## [0.7.0] - 2026-12-21
 
 ### Added
@@ -25,4 +31,3 @@ All notable changes to this project are documented in this file.
 ### Added
 
 - add an MCP server that lets agents drive GUI programs
-

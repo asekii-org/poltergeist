@@ -113,12 +113,13 @@ module Poltergeist
         display = Nested.wait_for_display(@process, display_file, log, timeout)
         @runtime.try { |dir| display = File.join(dir, display) }
         client = Client.new(display)
-        seat = client.bind(Wayland::WlSeat)
+        seat = client.bind(Wayland::Protocol::WlSeat)
         keyboard = VirtualKeyboard.new(client, seat, keymap)
         pointer = VirtualPointer.new(client, seat, {output_width, output_height})
         input_method = InputMethod.new(client)
         {display, Sway.new(File.join(@dir, "sock")), client, keyboard.as(Keyboard), pointer.as(Pointer), input_method}
       rescue ex
+        client.try &.close
         Nested.stop(@process, @dir)
         raise ex
       end

@@ -4,7 +4,7 @@ Linux only. Pick the parts you need:
 
 | Part                  | Needs                                                                                                |
 |-----------------------|------------------------------------------------------------------------------------------------------|
-| Shard, nested session | [Crystal](https://crystal-lang.org/install/) 1.22+, `wayland-client` and `xkbcommon` headers, `sway` |
+| Shard, nested session | [Crystal](https://crystal-lang.org/install/) 1.22+, `xkbcommon` headers, the `wayland-client` library, `sway` |
 | Live session          | [input devices](#input-devices)                                                                      |
 | Harness, `kde` mode   | KDE Plasma 6 on Wayland, [input devices](#input-devices), `kbuildsycoca6`                            |
 | MCP server, nested    | `sway`, `dbus-daemon`                                                                                |
@@ -16,8 +16,8 @@ need GitHub access (`gh auth login`, then `gh auth setup-git`).
 ## System packages
 
 ```sh
-sudo dnf install wayland-devel libxkbcommon-devel sway          # Fedora
-sudo apt install libwayland-dev libxkbcommon-dev sway           # Debian, Ubuntu
+sudo dnf install libwayland-client libxkbcommon-devel sway          # Fedora
+sudo apt install libwayland-client0 libxkbcommon-dev sway           # Debian, Ubuntu
 sudo pacman -S wayland libxkbcommon sway                        # Arch
 ```
 

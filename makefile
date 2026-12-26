@@ -11,7 +11,7 @@ DOC_PATH = share/doc/poltergeist
 # Static builds run in Alpine (musl). The parent folder is mounted at its own path so
 # shard.override.yml path dependencies (lib/ symlinks to ../libs) resolve inside.
 CONTAINER ?= podman
-ALPINE_IMAGE = crystallang/crystal:latest-alpine
+ALPINE_IMAGE = docker.io/crystallang/crystal:latest-alpine
 ALPINE_PACKAGES = make git wayland-dev wayland-static libxkbcommon-dev libxkbcommon-static libffi-dev
 # Rootless podman maps container root to the caller; docker leaves root-owned files.
 CONTAINER_CHOWN = $(if $(filter docker,$(notdir $(CONTAINER))), && chown -R $(shell id -u):$(shell id -g) bin share lib)
