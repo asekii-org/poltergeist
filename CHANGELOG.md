@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.8.2] - 2026-12-27
+
+### Fixed
+
+- pull the wayland shard from GitLab
+
 ## [0.8.1] - 2026-12-27
 
 ### Fixed
