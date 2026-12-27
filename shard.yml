@@ -1,5 +1,5 @@
 name: poltergeist
-version: 0.8.0
+version: 0.8.1
 
 description: |
   Drives keyboards and pointers for testing Wayland programs: a headless
@@ -14,7 +14,7 @@ license: MIT
 
 dependencies:
   wayland:
-    github: asekii-org/wayland
+    github: shpeckman/wayland
     version: "~> 0.9"
 
 targets:
