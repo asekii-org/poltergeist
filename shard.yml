@@ -14,7 +14,7 @@ license: MIT
 
 dependencies:
   wayland:
-    github: shpeckman/wayland
+    gitlab: shpeckman/wayland
     version: "~> 0.9"
 
 targets:
