@@ -1,3 +1,9 @@
+---
+title: Installation
+description: Install the parts you need and set up the input devices.
+tags: [installation, uinput]
+---
+
 # Installation
 
 Linux only. Pick the parts you need:

@@ -1,3 +1,9 @@
+---
+title: Harness
+description: Run a GUI app per test case, drive it, and compare its screenshots with golden PNGs.
+tags: [testing, screenshots, golden-images]
+---
+
 # Harness
 
 `require "poltergeist/harness"` (not loaded by `require "poltergeist"`)

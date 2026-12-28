@@ -1,3 +1,9 @@
+---
+title: MCP server
+description: Let AI agents run, see and drive GUI programs over MCP.
+tags: [mcp, agents]
+---
+
 # MCP server
 
 `poltergeist-mcp` serves nested sessions and the running KDE Plasma
