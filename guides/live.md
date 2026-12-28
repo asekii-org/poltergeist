@@ -1,3 +1,9 @@
+---
+title: Live sessions
+description: Drive the running desktop with keyboard, mouse, touch and pen.
+tags: [live, uinput, input]
+---
+
 # Live sessions
 
 `Poltergeist::Live` drives the running desktop through kernel input

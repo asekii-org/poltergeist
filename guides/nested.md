@@ -1,3 +1,9 @@
+---
+title: Nested sessions
+description: Run programs in a headless sway, send them input, and take screenshots.
+tags: [sway, headless, input, screenshots]
+---
+
 # Nested sessions
 
 `Poltergeist::Nested` runs a headless sway with a virtual keyboard and
