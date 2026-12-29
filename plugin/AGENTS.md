@@ -8,15 +8,15 @@ The Claude Code and Pi plugin around the MCP server of this shard (`../src/polte
   - `tools/serve` starts the server, or runs it with the arguments given; exits 1 with `run /poltergeist:setup` when it is not built.
   - `tools/setup [live]` builds it from `POLTERGEIST_SOURCE`, else the checkout the plugin is in, else `~/.asekii-org/poltergeist`, else a clone; `live` registers it with KWin for screenshots.
 
-| | Claude Code (2.1.352+) | Pi |
-|---|---|---|
-| Server | `.claude-plugin/plugin.json` | `pi/extensions/index.ts`, `registerMcpServer` |
-| Tool names | `mcp__plugin_poltergeist_poltergeist__<tool>` | `mcp__poltergeist__<tool>`, from codemode scripts |
-| Asks before a live session | `tools/guard`, a PreToolUse hook | `tool_call` handler; blocks where nobody can be asked |
-| Live view | pane, `claude/hooks/register.tsx` | widget above the editor, `pi/extensions/view.ts` |
-| Closes a session | button in the pane | `/poltergeist:close [ID]` |
-| Options | `userConfig` in the manifest | `/poltergeist:settings`, `poltergeist.json` in Pi's agent folder, `POLTERGEIST_*` variables win |
-| Commands | `/poltergeist:setup [live]`, `/poltergeist:view` | the same, `view [ID]`, plus `close` and `settings` |
+|                            | Claude Code (2.1.352+)                           | Pi                                                                                              |
+|----------------------------|--------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| Server                     | `.claude-plugin/plugin.json`                     | `pi/extensions/index.ts`, `registerMcpServer`                                                   |
+| Tool names                 | `mcp__plugin_poltergeist_poltergeist__<tool>`    | `mcp__poltergeist__<tool>`, from codemode scripts                                               |
+| Asks before a live session | `tools/guard`, a PreToolUse hook                 | `tool_call` handler; blocks where nobody can be asked                                           |
+| Live view                  | pane, `claude/hooks/register.tsx`                | widget above the editor, `pi/extensions/view.ts`                                                |
+| Closes a session           | button in the pane                               | `/poltergeist:close [ID]`                                                                       |
+| Options                    | `userConfig` in the manifest                     | `/poltergeist:settings`, `poltergeist.json` in Pi's agent folder, `POLTERGEIST_*` variables win |
+| Commands                   | `/poltergeist:setup [live]`, `/poltergeist:view` | the same, `view [ID]`, plus `close` and `settings`                                              |
 
 - Both views follow `tools/serve watch SOCKET [SESSION]`. Claude asks the app-only tool `viewer` for the socket; Pi names it in `POLTERGEIST_SOCKET`. Do not poll an MCP tool instead: every call runs the user's own tool hooks.
 - `live: off` is enforced by the server on both hosts. An invalid value counts as `ask`.

@@ -1,0 +1,37 @@
+# What tools/vendor.cr of https://gitlab.com/shpeckman/wayland copies into this shard.
+module: Poltergeist
+path: src/poltergeist
+interfaces:
+  - ext_data_control_device_v1
+  - ext_data_control_manager_v1
+  - ext_data_control_offer_v1
+  - ext_data_control_source_v1
+  - wl_buffer
+  - wl_compositor
+  - wl_data_device
+  - wl_data_device_manager
+  - wl_data_source
+  - wl_display
+  - wl_keyboard
+  - wl_output
+  - wl_pointer
+  - wl_seat
+  - wl_shm
+  - wl_shm_pool
+  - wl_surface
+  - zwlr_data_control_device_v1
+  - zwlr_data_control_manager_v1
+  - zwlr_data_control_offer_v1
+  - zwlr_data_control_source_v1
+  - zwlr_layer_shell_v1
+  - zwlr_layer_surface_v1
+  - zwlr_screencopy_frame_v1
+  - zwlr_screencopy_manager_v1
+  - zwlr_virtual_pointer_manager_v1
+  - zwlr_virtual_pointer_v1
+  - zwp_input_method_manager_v2
+  - zwp_input_method_v2
+  - zwp_virtual_keyboard_manager_v1
+  - zwp_virtual_keyboard_v1
+  - zxdg_output_manager_v1
+  - zxdg_output_v1

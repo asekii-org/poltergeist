@@ -205,6 +205,12 @@ opened afterwards land in the session. For child processes pass
   session tracks modifier state itself because wlroots does not for
   virtual keyboards.
 
+## Vendored Wayland
+
+- `src/poltergeist/wayland.cr`, `src/poltergeist/wayland/`, `THIRD_PARTY_NOTICES` are written by `tools/vendor.cr` of the [wayland](https://gitlab.com/shpeckman/wayland) repository from `wayland.yml`. Never edit them: fix the runtime there, or add an interface to `wayland.yml`, then run `crystal run tools/vendor.cr -- PATH/TO/poltergeist/wayland.yml` in that repository.
+- `Poltergeist::Pointer` hides the standard library's `Pointer` in there, so
+  that code writes `::Pointer`.
+
 ## :nodoc: for other shards
 
 - `Poltergeist::LibXkb`: libxkbcommon bindings (context, keymap from RMLVO

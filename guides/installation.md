@@ -8,13 +8,13 @@ tags: [installation, uinput]
 
 Linux only. Pick the parts you need:
 
-| Part                  | Needs                                                                                                |
-|-----------------------|------------------------------------------------------------------------------------------------------|
+| Part                  | Needs                                                                                                           |
+|-----------------------|-----------------------------------------------------------------------------------------------------------------|
 | Shard, nested session | [Crystal](https://crystal-lang.org/install/) 1.22.3+, `xkbcommon` headers, the `wayland-client` library, `sway` |
-| Live session          | [input devices](#input-devices)                                                                      |
-| Harness, `kde` mode   | KDE Plasma 6 on Wayland, [input devices](#input-devices), `kbuildsycoca6`                            |
-| MCP server, nested    | `sway`, `dbus-daemon`                                                                                |
-| MCP server, live      | KDE Plasma 6 on Wayland, [input devices](#input-devices), `poltergeist-mcp setup`                    |
+| Live session          | [input devices](#input-devices)                                                                                 |
+| Harness, `kde` mode   | KDE Plasma 6 on Wayland, [input devices](#input-devices), `kbuildsycoca6`                                       |
+| MCP server, nested    | `sway`, `dbus-daemon`                                                                                           |
+| MCP server, live      | KDE Plasma 6 on Wayland, [input devices](#input-devices), `poltergeist-mcp setup`                               |
 
 The repository is private: `shards install` and `gh release download`
 need GitHub access (`gh auth login`, then `gh auth setup-git`).
