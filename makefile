@@ -38,7 +38,7 @@ stage:              ## Lay out the install tree in bin/ and share/ for packager 
 	crystal build $(MAIN) --release --no-debug $(if $(STATIC),--static) -o $(BIN_PATH)
 	strip $(BIN_PATH)
 	install -D -m 644 LICENSE $(DOC_PATH)/LICENSE
-	install -m 644 README.md $(DOC_PATH)/README.md
+	install -m 644 README.md THIRD_PARTY_NOTICES $(DOC_PATH)
 	install -D -m 644 -t $(DOC_PATH)/guides guides/*.md
 
 stage-static:       ## Run stage with a static binary in an Alpine container (CONTAINER=podman|docker)

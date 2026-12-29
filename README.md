@@ -37,4 +37,5 @@ end
 
 ## License
 
-MIT
+MIT. The Wayland bindings are generated from protocol files with their own
+notices: see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

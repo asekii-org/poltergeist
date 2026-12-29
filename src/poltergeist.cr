@@ -4,7 +4,7 @@ require "file_utils"
 require "uri"
 require "compress/zlib"
 require "digest/crc32"
-require "wayland"
+require "./poltergeist/wayland"
 
 # Keyboards and pointers that test programs drive, in a compositor of their
 # own.
