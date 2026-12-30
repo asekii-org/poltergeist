@@ -1,3 +1,5 @@
+require "./reaper"
+
 # :nodoc:
 # A program started in a session, its output kept in a log file.
 class Poltergeist::MCP::Program
@@ -17,6 +19,7 @@ class Poltergeist::MCP::Program
       raise Failure.new("cannot start #{command[0]}: #{ex.message}")
     end
     @pid = @process.pid.to_i64
+    Reaper.process(@pid)
     spawn { @status = @process.wait }
   end
 

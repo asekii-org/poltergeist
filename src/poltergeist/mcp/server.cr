@@ -48,6 +48,7 @@ class Poltergeist::MCP::Server
     end
     # a client that went away must not kill the process before it cleans up
     Signal::PIPE.ignore
+    Reaper.sweep
     spawn { work }
     sessions.viewer if Settings.socket
     while line = input.gets

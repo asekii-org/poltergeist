@@ -75,7 +75,8 @@ and turns nothing on.
 ## Live sessions
 
 Keys go only to the window the agent names and its dialogs; a button is
-pressed only once the pointer is where it was sent. Nothing is sent
+pressed only once the pointer is where it was sent, and not when another
+window covers the named one there. Nothing is sent
 while the screen is locked. A real Escape press stops the session;
 another opens only when the agent says the user agreed.
 

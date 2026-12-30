@@ -223,6 +223,7 @@ module Poltergeist::MCP::Tools
       steps = args.objects("steps")
       args.fail("steps is empty") if steps.empty?
       desktop.focus(window) if window
+      desktop.aimed = window
       perform(StepContext.new(session, shot, window, reply), steps, window)
       reply.text("did #{steps.size} step#{"s" if steps.size > 1}#{"; keys or buttons are still held" if session.input.held?}")
       desktop.warnings.each { |warning| reply.text("warning: #{warning}") }

@@ -32,6 +32,7 @@ class Poltergeist::MCP::AccessibilityBus
     @reader = Accessibility.new(@bus.address, scale)
     begin
       @registry = Process.new(path, env: env.merge(self.env), output: Process::Redirect::Close, error: Process::Redirect::Close)
+        .tap { |process| Reaper.process(process.pid.to_i64) }
       await
     rescue ex
       close

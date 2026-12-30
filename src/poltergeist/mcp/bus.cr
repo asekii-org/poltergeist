@@ -1,3 +1,5 @@
+require "./reaper"
+
 # :nodoc:
 # A D-Bus session bus of a nested session's own.
 #
@@ -16,6 +18,7 @@ class Poltergeist::MCP::Bus
     rescue ex : IO::Error
       raise Failure.new("cannot start dbus-daemon: #{ex.message}")
     end
+    Reaper.process(@process.pid.to_i64)
     @address = @process.output.gets || ""
     return unless @address.empty?
     close
