@@ -127,10 +127,14 @@ class Poltergeist::Harness::Image
   # Writes *sums* divided by the pixels they cover to *target*.
   private def average(sums : Slice(UInt32), columns : Array({Int32, Int32}), rows : Int32, target : Bytes) : Nil
     source, pixel = sums.to_unsafe, target.to_unsafe
+    # the spans of a row differ by a pixel or two
+    factors = StaticArray(UInt64, 4).new(0_u64)
+    least = columns.min_of(&.[1])
+    factors.each_index { |i| factors[i] = ((1_u64 << 32) + (least + i) * rows - 1) // ((least + i) * rows) }
     columns.each do |(_, count)|
       covered = (count * rows).to_u32
+      factor = factors.to_unsafe[count - least]
       if covered <= EXACT_RECIPROCAL
-        factor = ((1_u64 << 32) + covered - 1) // covered
         4.times { |i| pixel[i] = ((factor &* source[i]) >> 32).to_u8! }
       else
         4.times { |i| pixel[i] = (source[i] // covered).to_u8! }
@@ -140,7 +144,7 @@ class Poltergeist::Harness::Image
     end
   end
 
-  # Up to this many bytes, multiplying their sum by a 32-bit reciprocal
+  # Up to this many pixels, multiplying their sum by a 32-bit reciprocal
   # rounded up equals dividing it: 255 × n² stays below 2³².
   private EXACT_RECIPROCAL = 4096_u32
 
