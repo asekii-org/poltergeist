@@ -22,6 +22,7 @@ module Poltergeist::MCP::Tools
        "variant": {"type": "string", "description": "Nested: xkb layout variant."},
        "visible": {"type": "boolean", "default": false, "description": "Nested: show it as a window so the user can watch."},
        "cursor": {"type": "boolean", "default": true, "description": "Nested: show the pointer in screenshots."},
+       "accessibility": {"type": "boolean", "description": "Nested: have programs report their controls, for controls and on; the user's setting, else true. False runs them as without a screen reader, to measure speed or rule out its influence."},
        "resume": {"type": "boolean", "default": false, "description": "Live: go on after the user stopped the last live session; only once they agreed."}}
       JSON
       session = if args.choice("mode", {"nested", "live"}, "nested") == "live"
@@ -32,7 +33,7 @@ module Poltergeist::MCP::Tools
                   height = args.int?("height") || default_height
                   args.fail("width and height must be 1 to 8192") unless width.in?(1..8192) && height.in?(1..8192)
                   sessions.open_nested(width, height, args.string?("layout") || Settings.layout, args.string?("variant") || "",
-                    args.bool("visible"), args.bool("cursor", true))
+                    args.bool("visible"), args.bool("cursor", true), args.bool("accessibility", Settings.accessibility?))
                 end
       reply.text("#{session.id}: #{session.desktop.describe}")
     end,

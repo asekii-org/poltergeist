@@ -160,6 +160,24 @@ describe Poltergeist::MCP::Server do
     end
   end
 
+  it "leaves accessibility off when asked to" do
+    show = {"sh", "-c", "echo \"[$AT_SPI_BUS_ADDRESS$QT_LINUX_ACCESSIBILITY_ALWAYS_ON]\"; exit 1"}
+    nested(accessibility: false) do |client|
+      client.call("launch", command: show, wait: 1).text.lines.last.should eq("[]")
+      terminal(client, "sleep 60")
+      client.call("controls").text.should contain("accessibility off")
+    end
+    ENV["POLTERGEIST_ACCESSIBILITY"] = "off"
+    nested do |client|
+      client.call("launch", command: show, wait: 1).text.lines.last.should eq("[]")
+      client.call("session_close")
+      client.call("session_open", accessibility: true).failed.should be_false
+      client.call("launch", command: show, wait: 1).text.lines.last.should_not eq("[]")
+    end
+  ensure
+    ENV.delete("POLTERGEIST_ACCESSIBILITY")
+  end
+
   it "gives up on a program that hangs, and reads it once it is back" do
     pending! "needs kdialog and at-spi2-core" unless Process.find_executable("kdialog") && Poltergeist::MCP::AccessibilityBus.registry
     nested do |client|

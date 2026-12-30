@@ -12,6 +12,12 @@ module Poltergeist::MCP::Settings
     ENV["POLTERGEIST_LAYOUT"]?.presence || "us"
   end
 
+  # Returns whether programs in nested sessions that do not say are asked to
+  # report their controls.
+  def self.accessibility? : Bool
+    ENV["POLTERGEIST_ACCESSIBILITY"]? != "off"
+  end
+
   # Returns whether live sessions may be opened.
   def self.live? : Bool
     ENV["POLTERGEIST_LIVE"]? != "off"
