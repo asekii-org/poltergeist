@@ -28,7 +28,7 @@ Pass `shot: N` with every position read off screenshot N, also in `region`. With
 
 ## Input
 
-- Point at controls by name where `controls` lists them: `{"action": "click", "on": "Save"}`, or `button Save` when a name fits several. The step waits for the control, so opening a menu and choosing from it fits in one call.
+- Point at controls by name where `controls` lists them: `{"action": "click", "on": "Save"}`, or `button Save` when a name fits several. Give the whole name. The step waits for the control, so opening a menu and choosing from it fits in one call.
 - Start Chromium and Electron programs with `--force-renderer-accessibility` to get their controls. Terminals report none; GTK 4 only lets `on` click buttons.
 - Prefer keyboard shortcuts over clicks: they do not depend on layout.
 - Menus and popups can reach outside their window: use `show: "desktop"`.
