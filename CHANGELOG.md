@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- clean up after a killed server and refuse covered clicks
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

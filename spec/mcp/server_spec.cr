@@ -281,6 +281,11 @@ describe Poltergeist::MCP::Server do
   it "ends the programs and the compositor when the client goes away" do
     pid = 0
     nested { |client| pid = terminal(client, "sleep 60") }
+    # it was killed, but may take a moment to go
+    deadline = Time.instant + 2.seconds
+    while Process.exists?(pid.to_i64) && Time.instant < deadline
+      sleep 5.milliseconds
+    end
     Process.exists?(pid.to_i64).should be_false
   end
 

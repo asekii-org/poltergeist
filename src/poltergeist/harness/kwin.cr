@@ -245,6 +245,22 @@ class Poltergeist::Harness::KWin
     eval("var w = get(#{id.to_json}); #{body}")
   end
 
+  # Returns the window that covers the one with internal id *id* at *x*,
+  # *y*; nil when that one, a dialog or a popup of it is on top there.
+  # Displays that pass input on, such as the volume's, do not count.
+  def cover(id : String, x : Int32, y : Int32) : Window?
+    v = eval(<<-JS)
+      var list = workspace.windowAt({x: #{x}, y: #{y}}, -1);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].deleted || list[i].minimized || list[i].onScreenDisplay) continue;
+        for (var w = list[i]; w; w = w.transientFor) if (String(w.internalId) == #{id.to_json}) return null;
+        return info(list[i]);
+      }
+      return null;
+      JS
+    v.raw.nil? ? nil : parse_window(v)
+  end
+
   # Returns the scale of the screen the window with internal id *id* is on.
   def scale(id : String) : Float64
     v = on_window(id, "return w.output.devicePixelRatio;")

@@ -173,6 +173,8 @@ opened afterwards land in the session. For child processes pass
   harness backends and MCP desktops both are one.
 - A tool with `app: true` is hidden from the model and answered during other
   calls. `mcp/viewer.cr` streams sessions to a client's interface.
+- `Reaper` cleans up after a server that was killed: tell it of every
+  process and folder a session makes (`Reaper.process`, `Reaper.folder`).
 - When the process ends, `Sessions#abandon` kills programs at once: clients
   send SIGKILL about 0.5 s after the first signal.
 - `plugin/` is the Claude Code and Pi plugin around it: plugin/AGENTS.md.

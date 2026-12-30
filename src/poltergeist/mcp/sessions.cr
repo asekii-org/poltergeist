@@ -165,6 +165,7 @@ class Poltergeist::MCP::Sessions
     end
     @viewer.try(&.close)
     FileUtils.rm_rf(@dir)
+    Reaper.done
     true
   end
 
@@ -177,7 +178,9 @@ class Poltergeist::MCP::Sessions
 
   # Other users may not read the logs or the pictures.
   private def make_dir : Nil
+    return if Dir.exists?(@dir)
     Dir.mkdir_p(@dir, 0o700)
+    Reaper.folder(@dir)
   end
 
   private def stopped?(session : Session) : Bool

@@ -257,6 +257,17 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     raise Failure.new("the screen is locked; only the user can unlock it")
   end
 
+  # Raises when another window would take a click meant for `#aimed`.
+  private def check_uncovered(x : Int32, y : Int32) : Nil
+    aimed = self.aimed || return
+    cover = @kwin.cover(aimed.id, x, y) || return
+    name = cover.app_id.presence || "another window"
+    raise Failure.new("#{name} #{cover.caption.inspect} covers #{aimed.title.inspect} at #{x},#{y}; " \
+                      "move it away, or leave out window to use what is on top")
+  rescue Harness::KWin::Error
+    raise Failure.new("cannot tell which window is at #{x},#{y}")
+  end
+
   # Waits until the cursor is where the pointer was sent.
   private def check_pointer : Nil
     check_unlocked
@@ -264,7 +275,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     deadline = Time.instant + 500.milliseconds
     loop do
       cx, cy = @kwin.cursor
-      return if (cx - x).abs <= 1 && (cy - y).abs <= 1
+      return check_uncovered(x, y) if (cx - x).abs <= 1 && (cy - y).abs <= 1
       if Time.instant >= deadline
         raise Failure.new("the pointer is at #{cx},#{cy} instead of #{x},#{y}: the user moved it, or another program holds the device")
       end

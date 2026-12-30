@@ -258,6 +258,16 @@ module Poltergeist
     end
 
     # :nodoc:
+    # Returns the process id of the compositor.
+    def pid : Int64
+      @process.pid.to_i64
+    end
+
+    # :nodoc:
+    # Returns the folder the session keeps its files in.
+    getter dir : String
+
+    # :nodoc:
     # Returns when the output last changed, or this was first called; nil
     # when sway does not tell.
     def changed_at : Time::Instant?

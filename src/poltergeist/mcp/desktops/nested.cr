@@ -19,6 +19,8 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     @layout = {layout, variant}
     @nested = Poltergeist::Nested.new(width, height, layout: layout, variant: variant, visible: visible, cursor: cursor)
     @bus = begin
+      Reaper.process(@nested.pid)
+      Reaper.folder(@nested.dir)
       # follow changes from here on, so that a later look need not wait
       @nested.changed_at
       Bus.new(Nested.env(@nested))

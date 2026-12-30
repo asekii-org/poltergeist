@@ -36,6 +36,9 @@ abstract class Poltergeist::MCP::Desktop
   # is the window the caller named.
   abstract def check_keys(view : View?) : Nil
 
+  # The window the pointer is meant for, nil for whatever is there.
+  property aimed : View?
+
   # Raises unless input may be sent now.
   def check_input : Nil
   end
