@@ -6,6 +6,18 @@ module Poltergeist::MCP::Tools
   # The long edge a screenshot is reduced to unless asked otherwise.
   private MAX_SIZE = 1568
 
+  # Returns what is wrong with *control* of *window*, nil when it is there
+  # and *holds* that text.
+  private def self.lacking(session : Session, window : String?, control : String, holds : String?, reply : Reply) : String?
+    view = session.window_or_focused(window)
+    found = session.desktop.accessibility.find(view, control, reply)
+    return "#{view.title.inspect} has no control #{control.inspect}" unless found
+    "#{found.describe} does not hold #{holds.inspect}" if holds && !found.value.try(&.includes?(holds))
+  rescue ex : Failure
+    raise ex if reply.cancelled?
+    ex.message || "no control #{control.inspect}"
+  end
+
   # The most controls listed at once.
   private MAX_CONTROLS = 200
 
@@ -158,6 +170,9 @@ module Poltergeist::MCP::Tools
       {"window": {"type": "string", "description": "A window with this id, app id or part of the title is open."},
        "gone": {"type": "string", "description": "No window with this id, app id or part of the title is open."},
        "focused": {"type": "string", "description": "The window with this id, app id or part of the title has the keyboard focus."},
+       "control": {"type": "string", "description": "The window, or the focused one, shows this control or text, by its whole name as controls lists it."},
+       "holds": {"type": "string", "description": "The field control contains this text."},
+       "clipboard": {"type": "string", "description": "The clipboard holds this text; to check a result a program shows but does not report, copy it first."},
        "pid": {"type": "integer", "description": "Program that log and exited are about."},
        "log": {"type": "string", "description": "The program has printed this text."},
        "exited": {"type": "boolean", "description": "The program has ended."},
@@ -169,13 +184,25 @@ module Poltergeist::MCP::Tools
       window, gone, focused = args.string?("window"), args.string?("gone"), args.string?("focused")
       log, exited = args.string?("log"), args.bool("exited")
       args.fail("log and exited need pid") if (log || exited) && !program
-      args.fail("give a condition") unless window || gone || focused || log || exited
+      control, holds = args.string?("control"), args.string?("holds")
+      clipboard = args.string?("clipboard")
+      args.fail("holds needs control") if holds && !control
+      args.fail("give a condition") unless window || gone || focused || control || clipboard || log || exited
       deadline = Time.instant + args.seconds("timeout", 10, 120)
       loop do
         missing = [] of String
-        missing << "window #{window.inspect} is not open" if window && !session.window?(window)
-        missing << "window #{gone.inspect} is still open" if gone && session.window?(gone)
-        missing << "window #{focused.inspect} has no focus" if focused && !session.window?(focused).try(&.focused)
+        missing << "window #{window.inspect} is not open" if window && session.fitting(window).empty?
+        missing << "window #{gone.inspect} is still open" if gone && !session.fitting(gone).empty?
+        if focused
+          fitting = session.fitting(focused)
+          # one of several may be about to close
+          missing << "#{focused.inspect} fits #{fitting.size} windows" if fitting.size > 1
+          missing << "window #{focused.inspect} has no focus" if fitting.size < 2 && !fitting.first?.try(&.focused)
+        end
+        if clipboard && (text = session.desktop.clipboard(false).text) != clipboard
+          missing << "the clipboard holds #{text ? Accessibility.cut(text).inspect : "no text"}, not #{clipboard.inspect}"
+        end
+        lacking(session, window, control, holds, reply).try { |reason| missing << reason } if control
         if program
           missing << "#{program.pid} has not printed #{log.inspect}" if log && !File.read(program.log).scrub.includes?(log)
           missing << "#{program.pid} still runs" if exited && program.running?

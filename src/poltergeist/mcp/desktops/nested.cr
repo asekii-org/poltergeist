@@ -76,6 +76,19 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     "layout #{layout}#{" #{variant}" unless variant.empty?}, WAYLAND_DISPLAY=#{@nested.display}"
   end
 
+  def settings : Hash(String, JSON::Any)
+    layout, variant = @layout
+    found = {
+      "width"  => JSON::Any.new(@nested.output_width.to_i64),
+      "height" => JSON::Any.new(@nested.output_height.to_i64),
+      "layout" => JSON::Any.new(layout),
+    }
+    found["variant"] = JSON::Any.new(variant) unless variant.empty?
+    found["scale"] = JSON::Any.new(@nested.scale) unless @nested.scale == 1
+    found["accessibility"] = JSON::Any.new(false) if @accessibility.is_a?(Failure)
+    found
+  end
+
   def changed_at : Time::Instant?
     @nested.changed_at.try { |changed| Math.max(changed, @touched) }
   end

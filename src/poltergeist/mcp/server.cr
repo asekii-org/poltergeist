@@ -13,7 +13,7 @@ require "./tools/*"
 class Poltergeist::MCP::Server
   PROTOCOL = "2025-06-18"
 
-  TOOLS = Tools::SESSIONS + Tools::PROGRAMS + Tools::WINDOWS + Tools::INPUT + Tools::CLIPBOARD + Tools::APP
+  TOOLS = Tools::SESSIONS + Tools::PROGRAMS + Tools::WINDOWS + Tools::INPUT + Tools::CLIPBOARD + Tools::MACROS + Tools::APP
 
   # A tool call; one without an *id* is the server's own and tells *done*.
   private record Call, id : JSON::Any?, name : String, args : Hash(String, JSON::Any), reply : Reply,

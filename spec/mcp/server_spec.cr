@@ -160,6 +160,56 @@ describe Poltergeist::MCP::Server do
     end
   end
 
+  it "records a task and replays it with other values" do
+    pending! "needs kdialog and at-spi2-core" unless Process.find_executable("kdialog") && Poltergeist::MCP::AccessibilityBus.registry
+    config = File.tempname("macros")
+    ENV["XDG_CONFIG_HOME"] = config
+    script = "kdialog --title First --password Key && kdialog --title Second --inputbox City && kdialog --title Third --yes-label Go --yesno Sure?"
+    nested(width: 900, height: 700) do |client|
+      client.call("record_save", name: "none").text.should contain("call record_start")
+      client.call("record_start").text.should eq("recording nested-1")
+      launched = client.call("launch", command: ["sh", "-c", script]).text
+      client.call("input", steps: [{action: "type", text: "s3cret"}, {action: "key", keys: "Return"}]).failed.should be_false
+      client.call("wait", focused: "Second").failed.should be_false
+      # a step that fails is no part of it
+      client.call("input", steps: [{action: "type", text: "Oslo"}, {action: "click", on: "Nope"}]).failed.should be_true
+      client.call("wait", control: "text City", holds: "Oslo").failed.should be_false
+      client.call("wait", control: "text City", holds: "Rome", timeout: 0.1).text.should contain(%(holds "Oslo" does not hold "Rome"))
+      ok = client.call("controls", filter: %("OK")).text.match!(/at (\d+),(\d+) (\d+)x(\d+)/)
+      x, y = ok[1].to_i + ok[3].to_i // 2, ok[2].to_i + ok[4].to_i // 2
+      client.call("input", steps: [{action: "click", x: x, y: y}]).failed.should be_false
+      client.call("wait", focused: "Third").failed.should be_false
+      third = client.call("windows").text[/\A[^:]+/]
+      client.call("input", window: third, steps: [{action: "click", on: "Go"}]).failed.should be_false
+      client.call("wait", pid: launched[/program (\d+)/, 1].to_i, exited: true).failed.should be_false
+      client.call("record_save", name: "t", scope: "user", values: {city: "Rome"}).text.should contain("no step holds")
+      client.call("record_save", name: "t", scope: "user", drop: [99]).text.should contain("no steps 99")
+      saved = client.call("record_save", name: "t", scope: "user", values: {city: "Oslo"}).text
+      saved.should contain("except for password")
+      file = File.read(File.join(config, "poltergeist", "macros", "t.yml"))
+      file.should_not contain("s3cret")
+      {"{{password}}", "{{city}}", "on: button OK", "window: org.kde.kdialog", "program: 1", "width: 900"}.each { |text| file.should contain(text) }
+      client.call("session_close")
+      client.call("macros").text.should contain(%(t [city="Oslo", password (needed)]))
+      client.call("replay", name: "t").text.should contain("needs a value for password")
+      done = client.call("replay", name: "t", values: {password: "x", city: "Bergen"})
+      done.failed.should be_false
+      done.pictures.size.should eq(1)
+      client.call("status").text.should contain("exited with status 0")
+      client.call("session_close")
+      # it stops where the task went another way, and leaves the session open
+      File.write(File.join(config, "poltergeist", "macros", "t.yml"), file.sub("on: Go", "on: Stop"))
+      failed = client.call("replay", name: "t", values: {password: "x"})
+      failed.failed.should be_true
+      failed.text.should match(/step \d+ of \d+ \(click .*on=Stop/)
+      failed.pictures.size.should eq(1)
+      client.call("windows").text.should contain("Third")
+    end
+  ensure
+    ENV.delete("XDG_CONFIG_HOME")
+    config.try { |path| FileUtils.rm_rf(path) }
+  end
+
   it "leaves accessibility off when asked to" do
     show = {"sh", "-c", "echo \"[$AT_SPI_BUS_ADDRESS$QT_LINUX_ACCESSIBILITY_ALWAYS_ON]\"; exit 1"}
     nested(accessibility: false) do |client|
@@ -193,7 +243,8 @@ describe Poltergeist::MCP::Server do
       ensure
         Process.signal(Signal::CONT, pid)
       end
-      client.call("controls").text.should contain(label)
+      # the dialog may still have been taking its place before
+      client.call("controls").text.should contain(label[/"[^"]*"/])
     end
   end
 

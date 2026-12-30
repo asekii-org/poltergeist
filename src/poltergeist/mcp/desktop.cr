@@ -26,6 +26,9 @@ abstract class Poltergeist::MCP::Desktop
   abstract def area : Harness::Rect
   # Returns one line about the session.
   abstract def describe : String
+  # Returns the arguments of `session_open` that open one like this, and
+  # its `scale` unless 1.
+  abstract def settings : Hash(String, JSON::Any)
   # Returns the environment programs need to appear here; nil unsets.
   abstract def env : Hash(String, String?)
   # Returns the windows, the topmost last.
