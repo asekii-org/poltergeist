@@ -1,4 +1,5 @@
 require "../mcp"
+require "./replay"
 
 USAGE = <<-TEXT
   usage: poltergeist-mcp          serve the Model Context Protocol on stdio
@@ -8,6 +9,9 @@ USAGE = <<-TEXT
                                   stream what a running server's sessions show
          poltergeist-mcp close SOCKET [SESSION]
                                   close one of its sessions
+         poltergeist-mcp macros   list the macros of this project and the user
+         poltergeist-mcp replay MACRO [-v NAME=VALUE]... [--visible] [--shot PATH] [--live [--yes]]
+                                  repeat a macro, given by name or file, without a model
          poltergeist-mcp version  show the version
   TEXT
 
@@ -26,6 +30,8 @@ when "watch", "close"
   rescue ex : Poltergeist::MCP::Failure
     abort ex.message
   end
+when "macros", "replay"
+  exit Poltergeist::MCP::Replay.run(ARGV)
 when "version"
   puts Poltergeist::VERSION
 when "help", "-h", "--help"

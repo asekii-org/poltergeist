@@ -15,6 +15,7 @@ import type {
 } from "claude-code";
 
 import type { Overview } from "../types";
+import { replayArguments } from "../../shared/replay";
 import { summary } from "../../shared/summary";
 
 const SERVER = "plugin:poltergeist:poltergeist";
@@ -31,6 +32,7 @@ const OVERVIEW = atom(
 
 // $.process.run's ceiling.
 const SETUP_TIMEOUT_MS = 600_000;
+const REPLAY_TIMEOUT_MS = 600_000;
 // The terminal's cell in pixels, where it says; else about twice as high as wide.
 const CELL = atom({ plugin: "engine", key: "cellPixels" } as const, undefined);
 const CELL_RATIO = 2;
@@ -44,6 +46,7 @@ let stop: (() => void) | undefined;
 // The person closed the pane, so it does not open by itself again.
 let isDismissed = false;
 let hasHinted = false;
+let hasComparedVersions = false;
 
 function debug($: EngineInterface, error: unknown): void {
   $.ui.log(
@@ -170,6 +173,28 @@ async function setup($: EngineInterface, args: string) {
   }
 }
 
+// Runs the server's command line, for a command that needs no model turn.
+async function run($: EngineInterface, args: string[]) {
+  const { exitCode, stdout, stderr } = await $.process.run(
+    [`${$.plugin.root}/tools/serve`, ...args],
+    { timeoutMs: REPLAY_TIMEOUT_MS },
+  );
+  return {
+    text: [stdout.trimEnd(), stderr.trimEnd()]
+      .filter((part) => part !== "")
+      .join("\n"),
+    exitCode,
+  };
+}
+
+// Tells once when the server and the plugin are of different versions.
+async function compareVersions($: EngineInterface): Promise<void> {
+  if (hasComparedVersions) return;
+  hasComparedVersions = true;
+  const { stdout } = await $.process.run([`${$.plugin.root}/tools/outdated`]);
+  if (stdout.trim() !== "") $.ui.toast(stdout.trim());
+}
+
 // A failed hook leaves the event to the markdown command or the engine.
 function passOn<E, R>(
   _$: EngineInterface,
@@ -184,6 +209,20 @@ export const register: Register = (on, options) => {
     const args = e.args.trim();
     return args === "" || args === "live" ? setup($, args) : next(e);
   }).catch(passOn);
+
+  on("command.run", { command: "poltergeist:replay" }, async ($, e, next) => {
+    if (e.args.trim() === "") return next(e);
+    $.ui.status("replaying…");
+    try {
+      return await run($, replayArguments(e.args));
+    } finally {
+      $.ui.status(undefined);
+    }
+  }).catch(passOn);
+
+  on("command.run", { command: "poltergeist:macros" }, ($) =>
+    run($, ["macros"]),
+  ).catch(passOn);
 
   on("command.run", { command: "poltergeist:view" }, async ($) => {
     isDismissed = false;
@@ -203,6 +242,7 @@ export const register: Register = (on, options) => {
     if (ran.deny !== undefined || ran.isError === true) return ran;
 
     if (tool === `${TOOL_PREFIX}session_open`) {
+      void compareVersions($).catch((error) => debug($, error));
       if ((e as { mode?: unknown }).mode === "live")
         $.ui.status("controls your desktop · Escape stops it");
       if (options.view !== "manual" && !isDismissed) {

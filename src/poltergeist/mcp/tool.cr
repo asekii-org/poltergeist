@@ -27,9 +27,22 @@ module Poltergeist::MCP
 
     def call(sessions : Sessions, args : Args, reply : Reply) : Nil
       args.allow(@properties.as_h.keys)
+      recorder = recorder(sessions, args)
+      # before it runs: what a window was called is gone once it closed
+      step = recorder.try(&.prepare(name, args.values.dup))
       @handler.call(sessions, args, reply)
+      recorder.try(&.add(step)) if step
     ensure
       sessions.all.each(&.desktop.touch) unless @reads
+    end
+
+    # Returns the recorder of the session the call is about, when that is
+    # recorded and this tool does something a macro repeats.
+    private def recorder(sessions : Sessions, args : Args) : Recorder?
+      return unless Recorder::TOOLS.includes?(@name)
+      id = args.string?("session")
+      session = id ? sessions.all.find(&.id.== id) : (sessions.all.first? if sessions.all.size == 1)
+      session.try(&.recorder)
     end
 
     def to_json(json : JSON::Builder) : Nil
@@ -59,6 +72,8 @@ module Poltergeist::MCP
   # :nodoc:
   # The arguments of a tool call or of one input step, read by type.
   struct Args
+    getter values : Hash(String, JSON::Any)
+
     def initialize(@values : Hash(String, JSON::Any), @subject : String = "")
     end
 
@@ -113,6 +128,10 @@ module Poltergeist::MCP
       given = float?(name) || default
       fail("#{name} must be 0 to #{limit.to_i} seconds") unless 0 <= given <= limit
       given.seconds
+    end
+
+    def ints(name : String) : Array(Int32)
+      list(name).map { |any| any.as_i? || fail("#{name} must hold whole numbers") }
     end
 
     def strings(name : String) : Array(String)
@@ -176,7 +195,22 @@ module Poltergeist::MCP
     @parts = [] of String | Bytes
 
     # Set when the client gave up on the call.
-    property? cancelled = false
+    setter cancelled = false
+    # The call this one is a part of.
+    @whole : Reply?
+
+    def initialize(@whole : Reply? = nil)
+    end
+
+    def cancelled? : Bool
+      @cancelled || (@whole.try(&.cancelled?) || false)
+    end
+
+    # Returns a reply for a part of this call: cancelled with it, but what
+    # it is told goes nowhere.
+    def quiet : Reply
+      Reply.new(self)
+    end
 
     def text(text : String) : Nil
       @parts << text

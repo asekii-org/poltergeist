@@ -182,14 +182,24 @@ module Poltergeist::MCP::Tools
     if planned.any? { |step, args| step.keys || args.has?("mods") }
       on.desktop.check_keys(window)
     end
+    recorder = on.session.recorder
+    recorder.try(&.start_input(window))
+    done = [] of Macro::Arguments
     planned.each_with_index(1) do |(step, args), index|
       on.reply.wait(Time::Span.zero)
+      recorded = recorder.try(&.input_step(args.values, window, on.reply) { |x, y| on.position(args, x, y) })
+      if recorded && args.has?("points")
+        recorded["points"] = JSON::Any.new(points(on, args).map { |(x, y)| JSON::Any.new([x, y].map { |each| JSON::Any.new(each.to_i64) }) })
+      end
       step.run.call(on, args)
+      done << recorded if recorded
     rescue ex
       on.input.release_all
       raise ex if ex.message.try(&.starts_with?("step "))
       raise Failure.new("step #{index} of #{steps.size} (#{args.string("action")}) failed#{", the ones before it were done" if index > 1}: #{ex.message}")
     end
+  ensure
+    recorder.add_input(done, window) if recorder && done
   end
 
   INPUT = [

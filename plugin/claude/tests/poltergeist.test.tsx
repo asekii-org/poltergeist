@@ -273,3 +273,49 @@ test("setup runs without a model turn", async ($, on) => {
   expect(argv[1]).toBe("live");
   expect(answer.text).toMatch(/built\nReconnect/);
 });
+
+test("a replay runs without a model turn", async ($, on) => {
+  engine(on, []);
+  let argv: readonly string[] = [];
+  on("process.run", (_, e) => {
+    argv = e.argv;
+    return {
+      value: {
+        exitCode: 1,
+        stdout: "1/2 launch\n",
+        stderr: "step 2 failed\n",
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    };
+  });
+  const answer = await $.command.run({
+    command: "poltergeist:replay",
+    args: "calc sum='1 + 1'",
+    origin: { kind: "composer" },
+    presentation: { isFullscreen: false, columns: 80 },
+  });
+  expect(argv[0]).toMatch(/tools\/serve$/);
+  expect(argv.slice(1)).toEqual(["replay", "calc", "-v", "sum=1 + 1"]);
+  expect(answer.text).toBe("1/2 launch\nstep 2 failed");
+});
+
+test("hints once at a server of another version", async ($, on) => {
+  const seen = engine(on, []);
+  on("process.run", () => ({
+    value: {
+      exitCode: 0,
+      stdout: "The Poltergeist server is 1\n",
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    },
+  }));
+  await $.tool.call({ tool: `${PREFIX}session_open` });
+  await until(() => seen.toasts.includes("The Poltergeist server is 1"));
+  await $.tool.call({ tool: `${PREFIX}session_open` });
+  await settle();
+  expect(
+    seen.toasts.filter((text) => text.startsWith("The Poltergeist")).length,
+  ).toBe(1);
+});

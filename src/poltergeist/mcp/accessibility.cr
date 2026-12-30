@@ -75,6 +75,7 @@ class Poltergeist::MCP::Accessibility
   private ACCESSIBLE = "org.a11y.atspi.Accessible"
   private COMPONENT  = "org.a11y.atspi.Component"
   private ACTION     = "org.a11y.atspi.Action"
+  private TEXT       = "org.a11y.atspi.Text"
   # How many actions of a control are looked at.
   private MAX_ACTIONS = 4
   # What toolkits call the action of a click.
@@ -90,6 +91,8 @@ class Poltergeist::MCP::Accessibility
   # How long a program may take for all its answers to one question of the
   # agent's.
   private PATIENCE = 3.seconds
+  # The most characters of a field's text that are read.
+  private MAX_VALUE = 10_000
   # The most characters of a name that are kept.
   private MAX_NAME = 200
 
@@ -142,7 +145,8 @@ class Poltergeist::MCP::Accessibility
   end
 
   # A control of a window; *area* is in logical pixels of the desktop.
-  record Control, node : Node, area : Harness::Rect, exact : Bool do
+  # *value* is the text a field holds, except for a password.
+  record Control, node : Node, area : Harness::Rect, exact : Bool, value : String? = nil do
     delegate role, name, interactive?, to: node
 
     # Returns whether it holds text.
@@ -170,6 +174,10 @@ class Poltergeist::MCP::Accessibility
         name.inspect(io)
         io << (exact ? " at " : " at about ") << area.x << ',' << area.y << ' ' << area.width << 'x' << area.height
         notes.each { |note| io << ", " << note }
+        value.try do |text|
+          io << ", holds "
+          Accessibility.cut(text).inspect(io)
+        end
       end
     end
   end
@@ -197,7 +205,18 @@ class Poltergeist::MCP::Accessibility
   # Stops once *reply* is cancelled, as all that takes one.
   def controls(view : View, reply : Reply) : Array(Control)
     found = tree(view, reply)
-    list(met?(found) ? found : complete(found, reply))
+    read_values(list(met?(found) ? found : complete(found, reply)))
+  end
+
+  # Returns *controls* with the texts of the fields.
+  private def read_values(controls : Array(Control)) : Array(Control)
+    fields = controls.select { |control| control.field? && control.role != "password text" }
+    texts = answers(fields.map { |control| ask(control.node.ref, TEXT, "GetText", "ii", [0, MAX_VALUE] of DBus::Value) })
+    values = fields.map(&.node.ref).zip(texts).to_h
+    controls.map do |control|
+      body = values[control.node.ref]? || next control
+      control.copy_with(value: Accessibility.string(body))
+    end
   end
 
   # The programs that were read before, by their address on the bus.
@@ -243,10 +262,12 @@ class Poltergeist::MCP::Accessibility
     controls(view, reply).select { |control| "#{control.role} #{Accessibility.normal(control.name)}".includes?(wanted) }
   end
 
-  # Returns whether *wanted* is the name of *control*, or its role and name.
+  # Returns whether *wanted* is the name of *control*, or its role and name;
+  # the role alone for one without a name.
   def self.names?(control : Control, wanted : String) : Bool
     name = normal(control.name)
-    !name.empty? && (wanted == name || wanted == "#{control.role} #{name}")
+    return wanted == control.role if name.empty?
+    wanted == name || wanted == "#{control.role} #{name}"
   end
 
   # Describes some of *controls* for an error message.
@@ -404,8 +425,11 @@ class Poltergeist::MCP::Accessibility
 
   # Returns the name in *body*, cut to a length an agent can do with.
   protected def self.name(body : Array(DBus::Value)?) : String
-    name = string(body)
-    name.size > MAX_NAME ? "#{name[0, MAX_NAME - 1]}…" : name
+    cut(string(body))
+  end
+
+  def self.cut(text : String) : String
+    text.size > MAX_NAME ? "#{text[0, MAX_NAME - 1]}…" : text
   end
 
   protected def self.string(body : Array(DBus::Value)?) : String

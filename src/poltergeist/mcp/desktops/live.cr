@@ -83,6 +83,10 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     "live, screens: #{screens}#{"; stopped by the user with Escape" if stopped?}"
   end
 
+  def settings : Hash(String, JSON::Any)
+    {"mode" => JSON::Any.new("live")}
+  end
+
   def live(feature : String) : Poltergeist::Live
     check_unlocked
     @live

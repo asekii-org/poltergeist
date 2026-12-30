@@ -83,9 +83,23 @@ export function summary(tool: string, input: unknown): string {
       parts.push(`${text(f.action)} ${text(f.window)}`);
       break;
     case "wait":
-      for (const name of ["window", "gone", "focused", "log"] as const)
+      for (const name of [
+        "window",
+        "gone",
+        "focused",
+        "control",
+        "holds",
+        "clipboard",
+        "log",
+      ] as const)
         if (f[name] !== undefined) parts.push(`${name} ${quoted(f[name])}`);
       if (f.exited === true) parts.push(`exit of ${f.pid}`);
+      break;
+    case "record_save":
+    case "replay":
+      parts.push(text(f.name));
+      if (typeof f.values === "object" && f.values !== null)
+        parts.push(Object.keys(f.values).join(", "));
       break;
     case "drop":
       parts.push(`${list(f.paths) || quoted(f.text)} →${at(f)}`);

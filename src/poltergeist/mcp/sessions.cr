@@ -1,6 +1,7 @@
 require "file_utils"
 require "./desktops/*"
 require "./program"
+require "./recorder"
 require "./settings"
 require "./shots"
 require "./viewer"
@@ -14,6 +15,8 @@ class Poltergeist::MCP::Session
   getter programs = [] of Program
   # The picture the agent saw last.
   property seen : Harness::Image?
+  # Set while what is done here is recorded.
+  property recorder : Recorder?
 
   # Held while the desktop is looked at or closed beside the tool calls.
   @lock = Mutex.new
@@ -37,12 +40,18 @@ class Poltergeist::MCP::Session
       raise Failure.new("session #{id} started no program #{pid}; it has #{@programs.map(&.pid).join(", ").presence || "none"}")
   end
 
-  # Returns the window *name* names: by id, app id or part of the title.
-  def window?(name : String) : View?
+  # Returns the windows *name* fits: by id, app id or part of the title.
+  def fitting(name : String) : Array(View)
     windows = @desktop.windows
     found = windows.select { |window| window.id == name }
     found = windows.select { |window| window.app_id == name } if found.empty?
     found = windows.select(&.title.downcase.includes?(name.downcase)) if found.empty?
+    found
+  end
+
+  # Returns the window *name* names: by id, app id or part of the title.
+  def window?(name : String) : View?
+    found = fitting(name)
     return found.first? if found.size < 2
     raise Failure.new("#{name.inspect} fits several windows; use an id:\n#{found.join('\n', &.describe)}")
   end
