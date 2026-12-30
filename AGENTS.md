@@ -180,6 +180,17 @@ opened afterwards land in the session. For child processes pass
 - Live input is refused while `org.freedesktop.ScreenSaver` `GetActive` is
   true: KWin still lists the windows then, but keys reach the lock screen.
 - Live screenshots need `poltergeist-mcp setup` once per executable path.
+- A screenshot is still once nothing changed for 100 ms, counted from the
+  last change or tool call: a nested desktop tells through
+  `Desktop#changed_at` (`ChangeWatch`, screencopy damage), so a screen that
+  already stands still is shown at once. Live desktops return nil there and
+  compare pictures. A tool that changes something without `reads: true`
+  restarts the count by itself; within one call use `Desktop#touch`.
+- Typed text has no pause between keys in nested sessions
+  (`Desktop#typing_delay`), where each key waits for sway; live keeps 8 ms.
+- `Harness::KWin#eval` runs in one script that stays loaded and asks for
+  work over D-Bus (about 2 ms a call, 12 ms when it must be loaded, as
+  after 20 s without a call). It asks KWin each time; nothing is cached.
 - `spec/mcp` covers nested sessions. Check live window handling without
   touching the desktop on `kwin_wayland --virtual` in a `dbus-run-session`
   with `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1`; not input: uinput devices

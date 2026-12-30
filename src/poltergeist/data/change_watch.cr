@@ -79,8 +79,6 @@ module Poltergeist
         @buffer = pool.create_buffer(0, width.to_i32, height.to_i32, stride.to_i32,
           Wayland::Protocol::WlShm::Format.from_value(format), Wayland::NoopData.new).tap { pool.destroy }
       ensure
-        # the request holds the number, not a copy of the descriptor
-        @agent.client.flush
         LibC.close(fd)
       end
     end
