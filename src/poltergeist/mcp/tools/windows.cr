@@ -120,7 +120,7 @@ module Poltergeist::MCP::Tools
       JSON
       session = sessions.get(args.string?("session"))
       view = session.window_or_focused(args.string?("window"))
-      controls = session.desktop.accessibility.controls(view)
+      controls = session.desktop.accessibility.controls(view, reply)
       raise Failure.new(Accessibility::SILENT % view.title.inspect) if controls.empty?
       lines = controls.map(&.describe)
       if filter = args.string?("filter").try(&.downcase)

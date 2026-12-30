@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.0] - 2026-12-30
+
+### Added
+
+- list the controls of a window and click them by name
+
+### Fixed
+
+- click controls by their whole name only and bound reading them
+
 ## [0.8.2] - 2026-12-27
 
 ### Fixed

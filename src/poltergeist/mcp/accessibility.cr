@@ -87,8 +87,11 @@ class Poltergeist::MCP::Accessibility
   private MAX_DEPTH =   64
   # Objects asked about at a time.
   private BATCH = 100
-  # How long a program may take for one answer.
-  private PATIENCE = 2.seconds
+  # How long a program may take for all its answers to one question of the
+  # agent's.
+  private PATIENCE = 3.seconds
+  # The most characters of a name that are kept.
+  private MAX_NAME = 200
 
   # One object of a program's tree.
   class Node
@@ -176,6 +179,9 @@ class Poltergeist::MCP::Accessibility
            "Chromium and Electron programs report theirs when started with --force-renderer-accessibility"
 
   @bus : DBus?
+  # When the programs must have answered, and the call they answer.
+  @deadline = Time.instant
+  @reply : Reply?
 
   # Reads the programs on the accessibility bus at *address*; *scale*
   # returns the scale of the screen a window is on.
@@ -188,9 +194,10 @@ class Poltergeist::MCP::Accessibility
   end
 
   # Returns the controls and texts on screen in *view*, from top to bottom.
-  def controls(view : View) : Array(Control)
-    found = tree(view)
-    list(met?(found) ? found : complete(found))
+  # Stops once *reply* is cancelled, as all that takes one.
+  def controls(view : View, reply : Reply) : Array(Control)
+    found = tree(view, reply)
+    list(met?(found) ? found : complete(found, reply))
   end
 
   # The programs that were read before, by their address on the bus.
@@ -202,45 +209,49 @@ class Poltergeist::MCP::Accessibility
 
   # Reads *tree* again until it stops growing: browsers prepare a page only
   # once somebody asks for it.
-  private def complete(tree : Tree) : Tree
+  private def complete(tree : Tree, reply : Reply) : Tree
     deadline = Time.instant + 1.second
     while Time.instant < deadline
-      sleep 100.milliseconds
-      again = tree(tree.view)
+      reply.wait(100.milliseconds)
+      again = tree(tree.view, reply)
       return again if again.nodes.size <= tree.nodes.size
       tree = again
     end
     tree
   end
 
-  # Returns the control of *view* that *text* names: by its name, or by
-  # role and name as in `button Save`. Prefers whole names over parts, and
-  # what can be operated over plain text. Returns nil when there is none.
-  def find(view : View, text : String) : Control?
-    all = controls(view)
+  # Returns the control of *view* that *text* names: by its whole name, or
+  # by role and name as in `button Save`. Prefers what can be operated over
+  # plain text. Returns nil when there is none, also when a name merely
+  # contains *text*: that may be the opposite, or the right one may still
+  # be about to appear.
+  def find(view : View, text : String, reply : Reply) : Control?
     wanted = Accessibility.normal(text)
     raise Failure.new("on is empty") if wanted.empty?
-    {true, false}.each do |whole|
-      {true, false}.each do |interactive|
-        found = all.select do |control|
-          control.interactive? == interactive && Accessibility.names?(control, wanted, whole)
-        end
-        next if found.empty?
-        return found.first if found.size == 1
-        raise Failure.new("#{text.inspect} fits several controls; name the role too, as in \"button Save\", or give x and y:\n" +
-                          found.first(20).join('\n', &.describe))
-      end
-    end
-    nil
+    named = controls(view, reply).select { |control| Accessibility.names?(control, wanted) }
+    operated, read = named.partition(&.interactive?)
+    found = operated.empty? ? read : operated
+    return found.first? if found.size < 2
+    raise Failure.new("#{text.inspect} fits several controls; name the role too, as in \"button Save\", or give x and y:\n" +
+                      Accessibility.describe(found))
   end
 
-  # Returns whether *wanted* is the name of *control*, or part of it unless
-  # *whole*.
-  def self.names?(control : Control, wanted : String, whole : Bool) : Bool
+  # Returns the controls of *view* whose role and name contain *text*, to
+  # suggest them.
+  def similar(view : View, text : String, reply : Reply) : Array(Control)
+    wanted = Accessibility.normal(text)
+    controls(view, reply).select { |control| "#{control.role} #{Accessibility.normal(control.name)}".includes?(wanted) }
+  end
+
+  # Returns whether *wanted* is the name of *control*, or its role and name.
+  def self.names?(control : Control, wanted : String) : Bool
     name = normal(control.name)
-    return false if name.empty?
-    full = "#{control.role} #{name}"
-    whole ? wanted == name || wanted == full : name.includes?(wanted) || full.includes?(wanted)
+    !name.empty? && (wanted == name || wanted == "#{control.role} #{name}")
+  end
+
+  # Describes some of *controls* for an error message.
+  def self.describe(controls : Array(Control)) : String
+    controls.first(20).join('\n', &.describe)
   end
 
   # Returns *text* without what differs between a label and how people cite
@@ -264,7 +275,8 @@ class Poltergeist::MCP::Accessibility
 
   # Asks the program to do what a click on *control* does; for one whose
   # place it does not tell. Raises when it offers no such action.
-  def press(control : Control) : Nil
+  def press(control : Control, reply : Reply) : Nil
+    limit(reply)
     ref = control.node.ref
     unless FIELDS.includes?(control.role)
       # GetActions would tell all at once, but with translated names
@@ -309,7 +321,8 @@ class Poltergeist::MCP::Accessibility
   end
 
   # Reads what the program of *view* shows in that window.
-  private def tree(view : View) : Tree
+  private def tree(view : View, reply : Reply) : Tree
+    limit(reply)
     app, window, popups = locate(view)
     nodes = [window] + popups
     level = nodes
@@ -378,7 +391,7 @@ class Poltergeist::MCP::Accessibility
       end
       answers(serials).each_slice(5).zip(slice.each) do |(role, name, state, extents, children), (ref, parent)|
         next unless role && state
-        nodes << Node.new(ref, parent, Accessibility.role(role), Accessibility.string(name), Accessibility.state(state),
+        nodes << Node.new(ref, parent, Accessibility.role(role), Accessibility.name(name), Accessibility.state(state),
           Accessibility.area(extents), Accessibility.refs(children))
       end
     end
@@ -387,6 +400,12 @@ class Poltergeist::MCP::Accessibility
 
   protected def self.role(body : Array(DBus::Value)) : String
     body.first?.as?(UInt32).try { |number| ROLES[number]? } || "unknown"
+  end
+
+  # Returns the name in *body*, cut to a length an agent can do with.
+  protected def self.name(body : Array(DBus::Value)?) : String
+    name = string(body)
+    name.size > MAX_NAME ? "#{name[0, MAX_NAME - 1]}…" : name
   end
 
   protected def self.string(body : Array(DBus::Value)?) : String
@@ -427,17 +446,23 @@ class Poltergeist::MCP::Accessibility
     ask(ref, "org.freedesktop.DBus.Properties", "Get", "ss", [interface, name] of DBus::Value)
   end
 
+  # Starts the time for the answers to come.
+  private def limit(@reply : Reply) : Nil
+    @deadline = Time.instant + PATIENCE
+  end
+
   # Returns the answers to the calls *serials*, nil for a refused one.
   private def answers(serials : Array(UInt32)) : Array(Array(DBus::Value)?)
+    @reply.try(&.wait(Time::Span.zero))
     serials.map do |serial|
-      bus.wait(serial).body.as(Array(DBus::Value)?)
+      bus.wait(serial, @deadline - Time.instant).body.as(Array(DBus::Value)?)
     rescue DBus::Refused
       nil
     end
-  rescue IO::TimeoutError
-    # its late answers would be taken for others'
+  rescue DBus::NoReply
+    # the answers still to come are of no use
     close
-    raise Failure.new("the program does not answer; it may be busy")
+    raise Failure.new("the program did not tell its controls within #{PATIENCE.total_seconds.to_i} s; it may be busy")
   rescue ex : DBus::Error | IO::Error
     close
     raise Failure.new("the accessibility bus is gone: #{ex.message}")
@@ -445,7 +470,7 @@ class Poltergeist::MCP::Accessibility
 
   private def bus : DBus
     @bus ||= begin
-      DBus.connect(@address, PATIENCE)
+      DBus.connect(@address)
     rescue ex : DBus::Error
       raise Failure.new("no accessibility bus: #{ex.message}")
     end

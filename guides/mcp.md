@@ -56,15 +56,17 @@ pointer steps of `input` take a name instead of a position:
 ```
 
 A step waits up to 2 seconds for the control to appear, so one call can
-open a menu and choose from it. A name that fits several controls fails
-with the list of them.
+open a menu and choose from it. The name must match whole, except for case
+and the dots of `Open…`; a part of a name, or a name that fits several
+controls, fails with the list of them. A program has 3 seconds to tell its
+controls.
 
-| Program            | Support                                                                     |
-|--------------------|-----------------------------------------------------------------------------|
-| Qt 6, Firefox      | everything                                                                  |
-| Chromium, Electron | everything when started with `--force-renderer-accessibility`               |
+| Program            | Support                                                                      |
+|--------------------|------------------------------------------------------------------------------|
+| Qt 6, Firefox      | everything                                                                   |
+| Chromium, Electron | everything when started with `--force-renderer-accessibility`                |
 | GTK 4              | places are approximate; `on` clicks buttons through the program's own action |
-| terminals, games   | usually nothing                                                             |
+| terminals, games   | usually nothing                                                              |
 
 Needs `at-spi2-core` installed. A nested session has an accessibility bus
 of its own. A live session reads what the user's programs report already
