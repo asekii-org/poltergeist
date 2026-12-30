@@ -245,6 +245,12 @@ class Poltergeist::Harness::KWin
     eval("var w = get(#{id.to_json}); #{body}")
   end
 
+  # Returns the scale of the screen the window with internal id *id* is on.
+  def scale(id : String) : Float64
+    v = on_window(id, "return w.output.devicePixelRatio;")
+    v.as_f? || v.as_i.to_f
+  end
+
   # Returns whether the window with internal id *id* is the one with id
   # *ancestor* or transient for it, directly or through others.
   def within?(id : String, ancestor : String) : Bool

@@ -6,6 +6,9 @@ module Poltergeist::MCP::Tools
   # The long edge a screenshot is reduced to unless asked otherwise.
   private MAX_SIZE = 1568
 
+  # The most controls listed at once.
+  private MAX_CONTROLS = 200
+
   # How long a picture has to stay the same to count as still.
   private QUIET = 100.milliseconds
 
@@ -107,6 +110,25 @@ module Poltergeist::MCP::Tools
       now = desktop.windows.find(&.id.== view.id)
       reply.text(now ? now.describe : "closed #{view.title.inspect}")
       reply.text("it is still open; it may be asking something") if action == "close" && now
+    end,
+    Tool.new("controls", "The buttons, fields, menus and texts a window reports: role, name, place in logical desktop pixels, state. " \
+                         "Faster than a screenshot, and input can point at them by name with on. Programs may report few or none.",
+      <<-JSON, reads: true) do |sessions, args, reply|
+      {"window": {"type": "string", "description": "Window id, app id, or part of the title; the focused one by default."},
+       "filter": {"type": "string", "description": "Only those whose role or name contains this."},
+       #{SESSION}}
+      JSON
+      session = sessions.get(args.string?("session"))
+      view = session.window_or_focused(args.string?("window"))
+      controls = session.desktop.accessibility.controls(view)
+      raise Failure.new(Accessibility::SILENT % view.title.inspect) if controls.empty?
+      lines = controls.map(&.describe)
+      if filter = args.string?("filter").try(&.downcase)
+        lines.select!(&.downcase.includes?(filter))
+      end
+      left = lines.size - MAX_CONTROLS
+      lines = lines.first(MAX_CONTROLS) << "#{left} more; use filter" if left.positive?
+      reply.text(lines.join('\n').presence || "no controls")
     end,
     Tool.new("screenshot", "Look at the desktop, a window, or a region. Waits until the picture holds still. " \
                            "Large pictures are reduced; zoom in with region to read small text or aim precisely.", <<-JSON, reads: true) do |sessions, args, reply|

@@ -10,6 +10,10 @@ class Poltergeist::Harness::DBus
   class Error < Exception
   end
 
+  # Raised for an error reply to a call.
+  class Refused < Error
+  end
+
   # A Unix file descriptor argument (`h`): sent out of band, kept open.
   record UnixFd, fd : Int32
 
@@ -65,9 +69,18 @@ class Poltergeist::Harness::DBus
   rescue IO::Error
   end
 
-  # Connects to the session bus, negotiates fd passing and says Hello.
+  # Connects to the session bus.
   def self.session(timeout : Time::Span = 5.seconds) : DBus
-    path = session_path || raise Error.new("no D-Bus session bus (DBUS_SESSION_BUS_ADDRESS)")
+    open(session_path || raise(Error.new("no D-Bus session bus (DBUS_SESSION_BUS_ADDRESS)")), timeout)
+  end
+
+  # Connects to the bus at *address*, a D-Bus server address.
+  def self.connect(address : String, timeout : Time::Span = 5.seconds) : DBus
+    open(socket_path(address) || raise(Error.new("no Unix socket path in #{address.inspect}")), timeout)
+  end
+
+  # Connects to the socket *path*, negotiates fd passing and says Hello.
+  private def self.open(path : String, timeout : Time::Span) : DBus
     socket = UNIXSocket.new(path)
     socket.read_timeout = timeout
     socket.write_timeout = timeout
@@ -83,17 +96,21 @@ class Poltergeist::Harness::DBus
 
   private def self.session_path : String?
     if address = ENV["DBUS_SESSION_BUS_ADDRESS"]?
-      address.split(';').each do |entry|
-        transport, _, params = entry.partition(':')
-        next unless transport == "unix"
-        params.split(',').each do |param|
-          k, _, v = param.partition('=')
-          return URI.decode(v) if k == "path"
-        end
-      end
-      nil
+      socket_path(address)
     elsif dir = ENV["XDG_RUNTIME_DIR"]?
       File.join(dir, "bus")
+    end
+  end
+
+  # Returns the first socket path in the server *address*.
+  private def self.socket_path(address : String) : String?
+    address.split(';').each do |entry|
+      transport, _, params = entry.partition(':')
+      next unless transport == "unix"
+      params.split(',').each do |param|
+        k, _, v = param.partition('=')
+        return URI.decode(v) if k == "path"
+      end
     end
   end
 
@@ -216,7 +233,7 @@ class Poltergeist::Harness::DBus
     loop do
       if index = @pending.index { |message| message.reply_serial == serial && (message.kind.method_return? || message.kind.error?) }
         m = @pending.delete_at(index)
-        raise Error.new("D-Bus: #{m.member}: #{m.body.first? || "error"}") if m.kind.error?
+        raise Refused.new("D-Bus: #{m.member}: #{m.body.first? || "error"}") if m.kind.error?
         return m
       end
       if deadline && Time.instant >= deadline

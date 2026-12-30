@@ -10,16 +10,66 @@ module Poltergeist::MCP::Tools
 
   # :nodoc:
   # What the steps of one call share.
-  private record StepContext, session : Session, shot : Shot?, reply : Reply do
+  private record StepContext, session : Session, shot : Shot?, window : View?, reply : Reply do
     delegate input, desktop, to: session
 
     def position(args : Args, x : String = "x", y : String = "y") : {Int32, Int32}
       Tools.position(args, desktop, shot, x, y)
     end
 
-    # Moves the pointer to the step's position when it has one.
+    # Moves the pointer to the step's control or position when it has one.
     def aim(args : Args) : Nil
-      input.move(*position(args)) if args.has?("x") || args.has?("y")
+      placed = args.has?("x") || args.has?("y")
+      if name = args.string?("on")
+        args.fail("give on or x and y, not both") if placed
+        input.move(*desktop.accessibility.point(*control(name)))
+      elsif placed
+        input.move(*position(args))
+      end
+    end
+
+    # How long a control may take to appear, as after a click that opens a
+    # menu.
+    private APPEARS = 2.seconds
+
+    # Clicks the step's control or position.
+    def click(args : Args, count : Int32) : Nil
+      button = button(args)
+      if (name = args.string?("on")) && args.strings("mods").empty? && button == Harness::Device::BTN_LEFT && count == 1
+        view, control = control(name)
+        return operate(view, control) unless control.exact
+      end
+      aim(args)
+      holding(args) { input.click(button, count) }
+    end
+
+    # Does what a click on *control* does, for a program that does not tell
+    # where it is.
+    private def operate(view : View, control : Accessibility::Control) : Nil
+      desktop.check_input
+      desktop.focus(view) unless view.focused
+      # a click there would only give it the focus
+      return if control.focused? && control.field?
+      desktop.accessibility.press(control)
+      desktop.touch
+    end
+
+    # Returns the control *name* once it is there, and its window.
+    private def control(name : String) : {View, Accessibility::Control}
+      if window.nil? && desktop.is_a?(Desktops::Live)
+        raise Failure.new("name the window: on the live desktop another one may have the focus")
+      end
+      deadline = Time.instant + APPEARS
+      loop do
+        # it may have moved, or given way to a dialog
+        view = session.window_or_focused(window.try(&.id))
+        if found = desktop.accessibility.find(view, name)
+          raise Failure.new("#{found.describe} cannot be used now") if found.interactive? && !found.enabled?
+          return {view, found}
+        end
+        raise Failure.new("#{view.title.inspect} has no control #{name.inspect}; call controls to list them") if Time.instant >= deadline
+        reply.wait(50.milliseconds)
+      end
     end
 
     def button(args : Args) : UInt16
@@ -51,18 +101,20 @@ module Poltergeist::MCP::Tools
     "key_up" => Step.new(["keys"], false, ->(on : StepContext, args : Args) do
       args.string("keys").split.each { |key| on.input.key(key, false) }
     end),
-    "move"  => Step.new(["x", "y"], false, ->(on : StepContext, args : Args) { on.input.move(*on.position(args)) }),
-    "click" => Step.new(["x", "y", "button", "count", "mods"], false, ->(on : StepContext, args : Args) do
+    "move" => Step.new(["on", "x", "y"], false, ->(on : StepContext, args : Args) do
+      args.has?("on") ? on.aim(args) : on.input.move(*on.position(args))
+    end),
+    "click" => Step.new(["on", "x", "y", "button", "count", "mods"], false, ->(on : StepContext, args : Args) do
       count = args.int?("count") || 1
       args.fail("count must be 1 to 10") unless count.in?(1..10)
-      on.aim(args)
-      on.holding(args) { on.input.click(on.button(args), count) }
+      args.fail("give on or x and y, not both") if args.has?("on") && (args.has?("x") || args.has?("y"))
+      on.click(args, count)
     end),
-    "button_down" => Step.new(["x", "y", "button"], false, ->(on : StepContext, args : Args) do
+    "button_down" => Step.new(["on", "x", "y", "button"], false, ->(on : StepContext, args : Args) do
       on.aim(args)
       on.input.button_down(on.button(args))
     end),
-    "button_up" => Step.new(["x", "y", "button"], false, ->(on : StepContext, args : Args) do
+    "button_up" => Step.new(["on", "x", "y", "button"], false, ->(on : StepContext, args : Args) do
       on.aim(args)
       on.input.button_up(on.button(args))
     end),
@@ -71,11 +123,11 @@ module Poltergeist::MCP::Tools
       to = on.position(args, "to_x", "to_y")
       on.holding(args) { on.input.drag(from, to, on.button(args)) }
     end),
-    "wheel" => Step.new(["x", "y", "dx", "dy", "mods"], false, ->(on : StepContext, args : Args) do
+    "wheel" => Step.new(["on", "x", "y", "dx", "dy", "mods"], false, ->(on : StepContext, args : Args) do
       on.aim(args)
       on.holding(args) { on.input.scroll(args.int?("dy") || 0, args.int?("dx") || 0) }
     end),
-    "swipe" => Step.new(["x", "y", "dx", "dy"], false, ->(on : StepContext, args : Args) do
+    "swipe" => Step.new(["on", "x", "y", "dx", "dy"], false, ->(on : StepContext, args : Args) do
       on.aim(args)
       on.input.swipe(args.int?("dy") || 0, args.int?("dx") || 0)
     end),
@@ -140,9 +192,10 @@ module Poltergeist::MCP::Tools
       <<-JSON, ["steps"], destroys: true) do |sessions, args, reply|
       {"window": {"type": "string", "description": "Window to focus first: id, app id, or part of the title."},
        "steps": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["action"], "additionalProperties": false, "properties": {
-         "action": {"type": "string", "enum": #{STEPS.keys.to_json}, "description": "type: text. key: keys. key_down, key_up: keys. move: x y. click: [x y] [button] [count] [mods]. button_down, button_up: [x y] [button]. drag: x y to_x to_y [button] [mods]. wheel: [x y] dy dx notches [mods]. swipe: [x y] dy dx pixels, two fingers on a touchpad. touch: points, a tap or a swipe, live only. pen: points [pressure], live only. preedit, commit: text from an input method, nested only. sleep: ms."},
+         "action": {"type": "string", "enum": #{STEPS.keys.to_json}, "description": "type: text. key: keys. key_down, key_up: keys. on names a control instead of x y. move: x y. click: [x y] [button] [count] [mods]. button_down, button_up: [x y] [button]. drag: x y to_x to_y [button] [mods]. wheel: [x y] dy dx notches [mods]. swipe: [x y] dy dx pixels, two fingers on a touchpad. touch: points, a tap or a swipe, live only. pen: points [pressure], live only. preedit, commit: text from an input method, nested only. sleep: ms."},
          "text": {"type": "string", "description": "Typed with the keyboard layout; for characters it lacks use commit, or clipboard_write and paste."},
          "keys": {"type": "string", "description": "Space-separated combinations of shift, ctrl, alt, super, altgr and an xkb key name: `ctrl+shift+c`, `Return`, `Down Down Tab`, `alt+F4`."},
+         "on": {"type": "string", "description": "Control to point at, by the name controls lists, such as `Save` or `button Save`; waits up to 2 s for it to appear."},
          "x": {"type": "number"}, "y": {"type": "number"}, "to_x": {"type": "number"}, "to_y": {"type": "number"},
          "button": {"type": "string", "enum": #{BUTTONS.to_json}, "default": "left"},
          "count": {"type": "integer", "default": 1, "description": "2 is a double click."},
@@ -164,7 +217,7 @@ module Poltergeist::MCP::Tools
       steps = args.objects("steps")
       args.fail("steps is empty") if steps.empty?
       desktop.focus(window) if window
-      perform(StepContext.new(session, shot, reply), steps, window)
+      perform(StepContext.new(session, shot, window, reply), steps, window)
       reply.text("did #{steps.size} step#{"s" if steps.size > 1}#{"; keys or buttons are still held" if session.input.held?}")
       desktop.warnings.each { |warning| reply.text("warning: #{warning}") }
       show(session, sessions.shots, reply, window: view == "window" ? window : nil) unless view == "none"
