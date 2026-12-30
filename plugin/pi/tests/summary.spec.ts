@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { replayArguments } from "../../shared/replay.ts";
 import { summary } from "../../shared/summary.ts";
 
 test("tells what a pointer step points at", () => {
@@ -19,4 +20,29 @@ test("names the window and filter of controls", () => {
     'kwrite · "save"',
   );
   expect(summary("controls", {})).toBe("");
+});
+
+test("a replay takes values and options as people type them", () => {
+  expect(replayArguments("calc sum=1+1 city='New York' --visible")).toEqual([
+    "replay",
+    "calc",
+    "-v",
+    "sum=1+1",
+    "-v",
+    "city=New York",
+    "--visible",
+  ]);
+  expect(replayArguments('./a=b.yml "x y" empty=')).toEqual([
+    "replay",
+    "./a=b.yml",
+    "x y",
+    "-v",
+    "empty=",
+  ]);
+  expect(replayArguments("task --live")).toEqual([
+    "replay",
+    "task",
+    "--live",
+    "--yes",
+  ]);
 });

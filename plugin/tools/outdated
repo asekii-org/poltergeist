@@ -1,0 +1,14 @@
+#!/bin/sh
+# Prints what to do when the server and this plugin are of different versions;
+# nothing when they match or there is no server yet.
+. "$(dirname "$0")/paths"
+[ -x "$server" ] || exit 0
+built="$("$server" version 2>/dev/null)" || exit 0
+plugin="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$(dirname "$0")/../.claude-plugin/plugin.json")"
+[ -n "$built" ] && [ -n "$plugin" ] && [ "$built" != "$plugin" ] || exit 0
+older="$(printf '%s\n%s\n' "$built" "$plugin" | sort -V | head -n 1)"
+if [ "$older" = "$built" ]; then
+  echo "The Poltergeist server is $built, the plugin $plugin: run /poltergeist:setup."
+else
+  echo "The Poltergeist plugin is $plugin, the server $built: update the plugin."
+fi

@@ -20,7 +20,7 @@ Pi:
 pi install git:github.com/asekii-org/poltergeist
 ```
 
-Both take the path of a checkout instead. Then run `/poltergeist:setup`, which builds the server; in Claude Code reconnect it with `/mcp`. Run setup again after updating.
+Both take the path of a checkout instead. Then run `/poltergeist:setup`, which builds the server; in Claude Code reconnect it with `/mcp`. Run setup again after updating; both hosts tell when the server and the plugin are of different versions.
 
 `/poltergeist:setup live` also lets the server take screenshots of your desktop: it writes `~/.local/share/applications/poltergeist-mcp.desktop`, which names the server to KWin. Delete that file to take it back.
 
@@ -31,6 +31,7 @@ Ask the agent to start, look at or test a program.
 - **Live view**: a headless session shows while the agent works, with its windows and programs: in a pane beside the chat in Claude Code, above the editor in Pi. It opens by itself, in Claude Code from 144 terminal columns; `/poltergeist:view` opens it anywhere, and hides it in Pi. Pictures need kitty, Ghostty or Claude's desktop app.
 - **Your desktop**: the agent asks before every live session, and the status line says while one is open.
 - **Input sharing**: with [sshbridge](https://github.com/shpeckman/sshbridge), switch your keyboard and mouse to another machine and the agent has this desktop to itself. To stop it, switch back and press Escape. Switching back alone does not stop it.
+- **Macros**: `/poltergeist:record NAME TASK` has the agent do a task and save it; `/poltergeist:replay NAME [VALUE=TEXT]...` repeats it without a model, `/poltergeist:macros` lists what there is. `--visible` shows the session in a window, `--live` lets a macro of your own desktop take it over.
 - **Closing**: the button in Claude's pane, `/poltergeist:close` in Pi.
 - **Options**: control of your own desktop (`ask`, `allow`, `off`), live view (`auto`, `manual`), size, keyboard layout and controls by name (`on`, `off`) of headless sessions. In Claude Code `/plugin`, then Configure; in Pi `/poltergeist:settings`.
 

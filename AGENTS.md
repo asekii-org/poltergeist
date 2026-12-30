@@ -173,6 +173,11 @@ opened afterwards land in the session. For child processes pass
   harness backends and MCP desktops both are one.
 - A tool with `app: true` is hidden from the model and answered during other
   calls. `mcp/viewer.cr` streams sessions to a client's interface.
+- Macros (`mcp/macro.cr`, YAML) are lists of tool calls: `Recorder` turns
+  calls into steps, `Tools::Player` runs them through the same tools, for the
+  tool `replay` and `poltergeist-mcp replay` (`mcp/replay.cr`). A new tool
+  that acts on a session goes into `Recorder::TOOLS`; an argument that holds
+  for one run only (an id, a pid) needs replacing in `Recorder#prepare`.
 - `Reaper` cleans up after a server that was killed: tell it of every
   process and folder a session makes (`Reaper.process`, `Reaper.folder`).
 - When the process ends, `Sessions#abandon` kills programs at once: clients

@@ -61,6 +61,8 @@ let widgets: any[];
 let answers: { confirm: boolean };
 let asked: string[];
 let piSettings: object;
+let sent: string[];
+let printed: string;
 
 const ctx = (mode = "tui") => ({
   mode,
@@ -95,6 +97,8 @@ beforeEach(() => {
   notices = [];
   widgets = [];
   asked = [];
+  sent = [];
+  printed = "built\n";
   answers = { confirm: false };
   piSettings = {};
   for (const name of ["LIVE", "VIEW", "WIDTH", "HEIGHT", "LAYOUT"])
@@ -108,11 +112,12 @@ beforeEach(() => {
     registerEntryRenderer: () => {},
     appendEntry: (_: string, data: { text: string }) => entries.push(data.text),
     getSettings: () => piSettings,
+    sendUserMessage: (text: string) => sent.push(text),
     exec: async (command: string, args: string[]) => {
       ran.push([command, ...args]);
       return {
         code: 0,
-        stdout: args[0] === "close" ? "closed live-1\n" : "built\n",
+        stdout: args[0] === "close" ? "closed live-1\n" : printed,
         stderr: "",
       };
     },
@@ -252,6 +257,33 @@ test("setup reports to the user and reconnects the server", async () => {
   expect(entries[0]).toContain("built");
   expect(servers.length).toBe(2);
   expect(statuses.at(-1)).toBeUndefined();
+});
+
+test("a replay runs without the model, a recording is a task for it", async () => {
+  await commands["poltergeist:replay"]!.handler("calc sum=2", ctx());
+  expect(ran[0]!.slice(1)).toEqual(["replay", "calc", "-v", "sum=2"]);
+  expect(entries[0]).toBe("built");
+  expect(statuses.at(-1)).toBeUndefined();
+  await commands["poltergeist:replay"]!.handler("", ctx());
+  expect(ran[1]!.slice(1)).toEqual(["macros"]);
+  expect(sent).toEqual([]);
+
+  await commands["poltergeist:record"]!.handler("calc", ctx());
+  expect(sent).toEqual([]);
+  await commands["poltergeist:record"]!.handler("calc add $& and $1", ctx());
+  expect(sent[0]).toMatch(/^Do the task/);
+  expect(sent[0]).toContain("the task: calc add $& and $1\n");
+  expect(sent[0]).toContain("record_save");
+});
+
+test("says at the start when the server is of another version", async () => {
+  printed = "";
+  await handlers.session_start({ reason: "startup" }, ctx());
+  expect(notices).toEqual([]);
+  printed = "The Poltergeist server is 1\n";
+  await handlers.session_start({ reason: "startup" }, ctx());
+  await handlers.session_start({ reason: "startup" }, ctx("rpc"));
+  expect(notices).toEqual(["The Poltergeist server is 1"]);
 });
 
 test("closing the live session clears the footer", async () => {

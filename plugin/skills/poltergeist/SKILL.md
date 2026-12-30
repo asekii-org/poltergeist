@@ -38,6 +38,14 @@ Pass `shot: N` with every position read off screenshot N, also in `region`. With
 - Live: name `window` for keys. Typing stops when another window takes the focus. A `warning` that another program holds a device means input may have gone to another machine: verify with a screenshot.
 - Live: nothing can be sent while the screen is locked. Ask the user to unlock it; do not retry.
 
+## Macros
+
+A macro repeats a task without a model. To make one, call `record_start` after `session_open` and before `launch`, do the task, and call `record_save` before `session_close`. `macros` lists them, `replay` runs one and leaves its session open.
+
+- A replay does not look: point with `on`, and end with a `wait` that proves the result (`control`, `holds`, `clipboard`, `log`, `exited`).
+- `drop` leaves out detours; `values` makes parts of the text choosable at each replay. Text typed into a reported password field becomes a value that is asked for; other typed text is saved as it is, so do not record secrets.
+- A macro starts programs. Read one that is not the user's own before replaying it.
+
 ## From codemode scripts
 
 In Pi the tools are called as `tools.mcp__poltergeist__<tool>(…)` from `codemode`. A script shows a picture only when it forwards it, and a failed call does not throw:

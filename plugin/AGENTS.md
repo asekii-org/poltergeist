@@ -6,6 +6,8 @@ The Claude Code and Pi plugin around the MCP server of this shard (`../src/polte
 - Versions: one with the shard; `/project:ship` bumps `shard.yml`, `package.json` and `plugin/.claude-plugin/plugin.json` (`../.project.json`).
 - Shared by both hosts: `skills/poltergeist/SKILL.md`, `shared/summary.ts` (texts of the tool rows), `tools/`, and the type `Overview` in `claude/types/index.d.ts`.
   - `tools/serve` starts the server, or runs it with the arguments given; exits 1 with `run /poltergeist:setup` when it is not built.
+  - `tools/outdated` prints a line when the server and the plugin are of different versions.
+  - `claude/commands/record.md` is the prompt of `/poltergeist:record` on both hosts; `shared/replay.ts` parses `/poltergeist:replay`, which runs the server's command line, not the model.
   - `tools/setup [live]` builds it from `POLTERGEIST_SOURCE`, else the checkout the plugin is in, else `~/.asekii-org/poltergeist`, else a clone; `live` registers it with KWin for screenshots.
 
 |                            | Claude Code (2.1.352+)                           | Pi                                                                                              |
@@ -16,7 +18,7 @@ The Claude Code and Pi plugin around the MCP server of this shard (`../src/polte
 | Live view                  | pane, `claude/hooks/register.tsx`                | widget above the editor, `pi/extensions/view.ts`                                                |
 | Closes a session           | button in the pane                               | `/poltergeist:close [ID]`                                                                       |
 | Options                    | `userConfig` in the manifest                     | `/poltergeist:settings`, `poltergeist.json` in Pi's agent folder, `POLTERGEIST_*` variables win |
-| Commands                   | `/poltergeist:setup [live]`, `/poltergeist:view` | the same, `view [ID]`, plus `close` and `settings`                                              |
+| Commands                   | `setup [live]`, `view`, `record`, `replay`, `macros` | the same, `view [ID]`, plus `close` and `settings`                                          |
 
 - Both views follow `tools/serve watch SOCKET [SESSION]`. Claude asks the app-only tool `viewer` for the socket; Pi names it in `POLTERGEIST_SOCKET`. Do not poll an MCP tool instead: every call runs the user's own tool hooks.
 - `live: off` is enforced by the server on both hosts. An invalid value counts as `ask`.

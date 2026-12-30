@@ -8,6 +8,7 @@
 // renderer here.
 
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Text } from "@earendil-works/pi-tui";
 
+import { replayArguments } from "../../shared/replay.ts";
 import { summary } from "../../shared/summary.ts";
 import {
   readSettings,
@@ -36,6 +38,8 @@ const REPORT_ENTRY = "poltergeist-report";
 const TOOL_TIMEOUT_S = 180;
 const SETUP_TIMEOUT_MS = 600_000;
 const CLOSE_TIMEOUT_MS = 30_000;
+const REPLAY_TIMEOUT_MS = 600_000;
+const VERSION_TIMEOUT_MS = 5_000;
 
 type Report = { text: string };
 
@@ -148,6 +152,14 @@ export default function poltergeist(pi: ExtensionAPI): void {
     return undefined;
   });
 
+  pi.on("session_start", async (event, ctx) => {
+    if (event.reason !== "startup" || ctx.mode !== "tui") return;
+    const { stdout } = await pi.exec(`${root}/tools/outdated`, [], {
+      timeout: VERSION_TIMEOUT_MS,
+    });
+    if (stdout.trim() !== "") ctx.ui.notify(stdout.trim(), "warning");
+  });
+
   pi.on("session_shutdown", async (_event, ctx) => view.close(ctx));
 
   pi.registerToolRenderer((toolName, next) => {
@@ -240,6 +252,55 @@ export default function poltergeist(pi: ExtensionAPI): void {
       if (isDismissed) view.close(ctx);
       else view.open(ctx, session, (reason) => ctx.ui.notify(reason, "info"));
     },
+  });
+
+  pi.registerCommand("poltergeist:record", {
+    description:
+      "Do a task and save it as a macro: NAME TASK; /poltergeist:replay repeats it without a model",
+    handler: async (args, ctx) => {
+      if (!/^\S+\s+\S/.test(args.trim())) {
+        report(ctx, "Give a name and the task: /poltergeist:record NAME TASK");
+        return;
+      }
+      // the prompt both hosts share, without its front matter
+      const prompt = readFileSync(`${root}/claude/commands/record.md`, "utf8")
+        .replace(/^---\n[\s\S]*?\n---\n/, "")
+        .replace("$ARGUMENTS", () => args.trim());
+      pi.sendUserMessage(prompt);
+    },
+  });
+
+  // Runs the server's command line and shows the user what it says.
+  const run = async (ctx: ExtensionContext, args: string[]) => {
+    const { stdout, stderr } = await pi.exec(serve, args, {
+      timeout: REPLAY_TIMEOUT_MS,
+    });
+    report(
+      ctx,
+      [stdout.trimEnd(), stderr.trimEnd()]
+        .filter((part) => part !== "")
+        .join("\n"),
+    );
+  };
+
+  pi.registerCommand("poltergeist:replay", {
+    description:
+      "Repeat a macro without a model: NAME [VALUE=TEXT]... [--visible] [--live]",
+    handler: async (args, ctx) => {
+      if (args.trim() === "") return run(ctx, ["macros"]);
+      ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("accent", "replaying…"));
+      try {
+        await run(ctx, replayArguments(args));
+      } finally {
+        ctx.ui.setStatus(STATUS_KEY, undefined);
+      }
+    },
+  });
+
+  pi.registerCommand("poltergeist:macros", {
+    description:
+      "List the macros of this project and yours, with the values they take",
+    handler: async (_args, ctx) => run(ctx, ["macros"]),
   });
 
   pi.registerCommand("poltergeist:close", {
