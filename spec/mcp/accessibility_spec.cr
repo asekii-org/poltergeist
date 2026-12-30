@@ -43,5 +43,7 @@ describe Accessibility do
       Accessibility.names?(control, wanted).should eq(named)
     end
     Accessibility.normal(" Open  Recent... ").should eq("open recent")
+    Accessibility.normal(%(menu item "Open Recent…")).should eq("menu item open recent")
+    Accessibility.normal(%(Say "hi" to)).should eq(%(say "hi" to))
   end
 end
