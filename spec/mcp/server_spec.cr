@@ -125,6 +125,20 @@ describe Poltergeist::MCP::Server do
     end
   end
 
+  it "types long text without losing or swapping keys" do
+    nested do |client|
+      path = File.tempname("poltergeist-typed")
+      terminal(client, "cat > #{path}")
+      line = "The quick BROWN fox; jumps_over 13 {lazy} dogs?! aabbccdd"
+      text = "#{line}\n" * 30
+      client.call("input", steps: [{action: "type", text: text}, {action: "key", keys: "ctrl+d"}]).failed.should be_false
+      client.call("wait", gone: "foot").failed.should be_false
+      File.read(path).should eq(text)
+    ensure
+      path.try { |file| File.delete?(file) }
+    end
+  end
+
   it "maps positions of reduced and zoomed screenshots on a scaled output" do
     nested(width: 800, height: 600) do |client|
       client.call("configure", scale: 2).text.should contain("400x300 at scale 2.0")

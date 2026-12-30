@@ -64,6 +64,11 @@ abstract class Poltergeist::MCP::Desktop
     Harness::Rect.new(x, y, width, height)
   end
 
+  # Returns the pause between the keys of typed text.
+  def typing_delay : Time::Span
+    8.milliseconds
+  end
+
   # Returns what the agent must know about the input it just sent.
   def warnings : Array(String)
     [] of String

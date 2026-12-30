@@ -12,6 +12,10 @@ class Poltergeist::Harness::Input
   # without coalescing.
   property delay : Time::Span = 8.milliseconds
 
+  # The pause between the key events of `#type`, zero for a device that
+  # returns once the compositor took each key.
+  property typing_delay : Time::Span = 8.milliseconds
+
   @held_keys = Set(UInt16).new
   @held_buttons = Set(UInt16).new
 
@@ -111,7 +115,7 @@ class Poltergeist::Harness::Input
     strokes = text.chars.map do |char|
       keymap.char(char) || raise Error.new("layout #{keymap.description} cannot type #{char.inspect}")
     end
-    strokes.each { |keystroke| stroke(keystroke.code, keystroke.modifiers) }
+    strokes.each { |keystroke| stroke(keystroke.code, keystroke.modifiers, @typing_delay) }
   end
 
   # Presses a combination like `ctrl+shift+c`, `alt+F4` or `Return`: the
@@ -133,22 +137,27 @@ class Poltergeist::Harness::Input
     down ? press(code) : release(code)
   end
 
-  private def press(code : UInt16) : Nil
+  private def press(code : UInt16, delay : Time::Span = @delay) : Nil
     @held_keys << code
     @device.key(code, true)
-    sleep @delay
+    pause(delay)
   end
 
-  private def release(code : UInt16) : Nil
+  private def release(code : UInt16, delay : Time::Span = @delay) : Nil
     @held_keys.delete(code)
     @device.key(code, false)
-    sleep @delay
+    pause(delay)
   end
 
-  private def stroke(code : UInt16, modifiers : Array(UInt16)) : Nil
-    modifiers.each { |modifier| press(modifier) }
-    press(code)
-    release(code)
-    modifiers.reverse_each { |modifier| release(modifier) }
+  private def stroke(code : UInt16, modifiers : Array(UInt16), delay : Time::Span = @delay) : Nil
+    modifiers.each { |modifier| press(modifier, delay) }
+    press(code, delay)
+    release(code, delay)
+    modifiers.reverse_each { |modifier| release(modifier, delay) }
+  end
+
+  # Sleeps for *span*; other fibers get their turn even when it is zero.
+  private def pause(span : Time::Span) : Nil
+    span.positive? ? sleep(span) : Fiber.yield
   end
 end

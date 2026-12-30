@@ -104,6 +104,11 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     {shot(area), area}
   end
 
+  # Each key waits for sway to take it, which paces typing enough.
+  def typing_delay : Time::Span
+    Time::Span.zero
+  end
+
   def key(code : UInt16, down : Bool) : Nil
     key = Key.new(code)
     down ? @nested.keyboard.press(key) : @nested.keyboard.release(key)
