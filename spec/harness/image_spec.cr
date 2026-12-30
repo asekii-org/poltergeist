@@ -14,6 +14,27 @@ private def gradient(w : Int32, h : Int32) : Poltergeist::Harness::Image
   img
 end
 
+# Averages the covered pixels one output pixel at a time.
+private def shrink_plainly(image : Poltergeist::Harness::Image, width : Int32, height : Int32) : Poltergeist::Harness::Image
+  dst = Poltergeist::Harness::Image.new(width, height)
+  height.times do |y|
+    rows = (y * image.height // height)...(((y + 1) * image.height + height - 1) // height)
+    width.times do |x|
+      columns = (x * image.width // width)...(((x + 1) * image.width + width - 1) // width)
+      4.times do |channel|
+        sum = 0_u32
+        rows.each { |sy| columns.each { |sx| sum += image.pixels[(sy * image.width + sx) * 4 + channel] } }
+        dst.pixels[(y * width + x) * 4 + channel] = (sum // (rows.size * columns.size)).to_u8
+      end
+    end
+  end
+  dst
+end
+
+private def noise(width : Int32, height : Int32) : Poltergeist::Harness::Image
+  Poltergeist::Harness::Image.new(width, height, Random.new(7).random_bytes(width * height * 4))
+end
+
 describe Poltergeist::Harness::Image do
   it "writes and reads PNG losslessly" do
     img = gradient(17, 9)
@@ -21,6 +42,18 @@ describe Poltergeist::Harness::Image do
     img.write(io)
     io.rewind
     Poltergeist::Harness::Image.read(io).should eq(img)
+  end
+
+  it "keeps transparency, and drops the alpha channel of opaque pictures" do
+    {noise(13, 7) => 6, noise(13, 7).opaque! => 2}.each do |img, color|
+      {Compress::Deflate::DEFAULT_COMPRESSION, Poltergeist::Harness::Image::FAST}.each do |level|
+        io = IO::Memory.new
+        img.write(io, level)
+        io.to_slice[25].should eq(color)
+        io.rewind
+        Poltergeist::Harness::Image.read(io).should eq(img)
+      end
+    end
   end
 
   it "counts differing pixels with tolerance and masks" do
@@ -85,5 +118,17 @@ describe Poltergeist::Harness::Image do
     small = image.shrink(2, 1)
     small.pixels.should eq(Bytes[80, 0, 0, 255, 200, 0, 0, 255])
     expect_raises(Poltergeist::Harness::Image::Error) { image.shrink(5, 1) }
+  end
+
+  it "shrinks to the exact average at any ratio" do
+    { {1920, 1080, 1568, 882}, {101, 67, 100, 66}, {101, 67, 37, 5}, {64, 48, 64, 48}, {50, 40, 1, 40} }.each do |(w, h, nw, nh)|
+      image = noise(w, h)
+      (image.shrink(nw, nh) == shrink_plainly(image, nw, nh)).should be_true
+    end
+    # more pixels in one than the fast division covers
+    white = Poltergeist::Harness::Image.new(90, 80, Bytes.new(90 * 80 * 4, 255_u8))
+    white.shrink(1, 1).pixels.should eq(Bytes[255, 255, 255, 255])
+    image = noise(300, 200)
+    { {1, 1}, {4, 3}, {5, 4} }.each { |(nw, nh)| (image.shrink(nw, nh) == shrink_plainly(image, nw, nh)).should be_true }
   end
 end

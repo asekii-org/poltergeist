@@ -38,7 +38,7 @@ module Poltergeist::MCP::Tools
     session.seen = image
     shot = shots.add(session.id, area, image.width, image.height)
     png = IO::Memory.new
-    image.write(png)
+    image.write(png, Harness::Image::FAST)
     reply.text("screenshot #{shot.id}: #{shot.width}x#{shot.height}, shows #{area.width}x#{area.height} logical pixels at " \
                "#{area.x},#{area.y}#{"; still changing" unless still}#{"; full size saved to #{path}" if path}")
     reply.picture(png.to_slice)

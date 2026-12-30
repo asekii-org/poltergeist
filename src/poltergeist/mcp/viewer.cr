@@ -107,7 +107,7 @@ class Poltergeist::MCP::Viewer
       return encoded[1]
     end
     png = IO::Memory.new
-    image.write(png)
+    image.write(png, Harness::Image::FAST)
     Base64.strict_encode(png.to_slice).tap { |text| @encoded = {image, text} }
   end
 
