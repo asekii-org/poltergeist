@@ -139,6 +139,44 @@ describe Poltergeist::MCP::Server do
     end
   end
 
+  it "lists the controls of a Qt program and clicks them by name" do
+    pending! "needs kdialog and at-spi2-core" unless Process.find_executable("kdialog") && Poltergeist::MCP::AccessibilityBus.registry
+    nested do |client|
+      {1, 2}.each do |scale|
+        client.call("configure", scale: scale)
+        pid = client.call("launch", command: ["kdialog", "--yes-label", "Go", "--no-label", "Leave it", "--yesno", "Really?"]).text[/program (\d+)/, 1].to_i
+        controls = client.call("controls").text.lines
+        controls.should contain(%(label "Really?" at #{controls.find!(&.starts_with?("label"))[/at (.*)/, 1]}))
+        client.call("controls", filter: "leave").text.should match(/\Abutton "Leave it" at \d+,\d+ \d+x\d+/)
+        client.call("input", steps: [{action: "click", on: "button"}]).text.should contain("fits several controls")
+        client.call("input", steps: [{action: "click", on: "Go", x: 1, y: 1}]).text.should contain("not both")
+        answer = client.call("input", steps: [{action: "click", on: "button leave it"}])
+        answer.text.should eq("did 1 step")
+        client.call("wait", pid: pid, exited: true).text.should contain("exited with status 1")
+      end
+    end
+  end
+
+  it "clicks the buttons of a GTK 4 program, which does not tell their places" do
+    pending! "needs zenity and at-spi2-core" unless Process.find_executable("zenity") && Poltergeist::MCP::AccessibilityBus.registry
+    nested do |client|
+      pid = client.call("launch", command: ["zenity", "--entry", "--text=City", "--ok-label=Go"]).text[/program (\d+)/, 1].to_i
+      pending! "zenity is not built on GTK 4" unless client.call("controls").text.includes?("at about")
+      client.call("input", steps: [{action: "wheel", on: "Go", dy: 1}]).text.should contain("does not tell the exact place")
+      client.call("input", steps: [{action: "click", on: "text City"}, {action: "type", text: "Oslo"}, {action: "click", on: "Go"}]).failed.should be_false
+      client.call("wait", pid: pid, log: "Oslo", exited: true).failed.should be_false
+    end
+  end
+
+  it "says when a window reports no controls or lacks the one asked for" do
+    nested do |client|
+      client.call("controls").text.should contain("no window has the focus")
+      terminal(client, "sleep 60")
+      client.call("controls").text.should contain("reports no controls")
+      client.call("input", steps: [{action: "click", on: "Save"}]).text.should contain("reports no controls")
+    end
+  end
+
   it "shows what a program still draws after the input" do
     nested(width: 400, height: 300) do |client|
       terminal(client, "stty -echo; read line; for i in 1 2 3 4 5 6 7 8; do echo step $i; sleep 0.04; done; sleep 60")

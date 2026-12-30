@@ -1,5 +1,6 @@
 require "../harness/device"
 require "../harness/input"
+require "./accessibility"
 
 # :nodoc:
 # A window of a `Desktop`; *area* is its content in logical pixels of the
@@ -34,6 +35,11 @@ abstract class Poltergeist::MCP::Desktop
   # Raises unless keys can be sent without guessing who gets them; *view*
   # is the window the caller named.
   abstract def check_keys(view : View?) : Nil
+
+  # Raises unless input may be sent now.
+  def check_input : Nil
+  end
+
   abstract def close_window(view : View) : Nil
   # Puts the window's content at *x*, *y* in *width* × *height*.
   abstract def place(view : View, x : Int32, y : Int32, width : Int32, height : Int32) : Nil
@@ -45,6 +51,9 @@ abstract class Poltergeist::MCP::Desktop
   # it shows.
   abstract def shot(view : View) : {Harness::Image, Harness::Rect}
   abstract def clipboard(primary : Bool) : Clipboard
+  # Returns the reader of the controls programs report here; raises when
+  # there is none.
+  abstract def accessibility : Accessibility
   abstract def close : Nil
 
   # Closes the session as the process ends, perhaps during a call that uses

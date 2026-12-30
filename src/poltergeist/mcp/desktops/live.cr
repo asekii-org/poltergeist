@@ -16,6 +16,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   @kwin : Harness::KWin
   @live : Poltergeist::Live
   @lock : Harness::ScreenLock
+  @accessibility : Accessibility?
   # The window keys may go to and its dialogs that had the focus.
   @target : View?
   @accepted = Set(String).new
@@ -117,6 +118,11 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     raise Failure.new("name the window: on the live desktop keys would go to whatever the user has focused")
   end
 
+  def check_input : Nil
+    raise Failure.new("the user stopped the session with Escape") if stopped?
+    check_unlocked
+  end
+
   def close_window(view : View) : Nil
     @kwin.on_window(view.id, "w.closeWindow();")
   end
@@ -200,7 +206,19 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
     primary ? @live.primary_selection : @live.clipboard
   end
 
+  # Reads what the user's programs report already: turning reports on would
+  # change the user's settings.
+  def accessibility : Accessibility
+    @accessibility ||= begin
+      reply = @bus.call("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress")
+      Accessibility.new(reply.body.first?.as?(String) || "", ->(view : View) { @kwin.scale(view.id) })
+    rescue ex : Harness::DBus::Error
+      raise Failure.new("the desktop has no accessibility bus: #{ex.message}")
+    end
+  end
+
   def close : Nil
+    @accessibility.try(&.close)
     @live.close
     @kwin.cleanup
   ensure

@@ -10,6 +10,9 @@ const text = (value: unknown): string =>
 const quoted = (value: unknown): string => JSON.stringify(text(value));
 const at = (f: Fields, x = "x", y = "y"): string =>
   f[x] === undefined ? "" : ` ${f[x]},${f[y]}`;
+// where a pointer step goes: a control by name, or a position
+const target = (f: Fields): string =>
+  f.on === undefined ? at(f) : ` ${quoted(f.on)}`;
 const list = (value: unknown): string =>
   Array.isArray(value) ? value.join(" ") : "";
 
@@ -30,17 +33,17 @@ function step(s: Fields): string {
     case "click": {
       const button =
         s.button === undefined || s.button === "left" ? "" : `${s.button} `;
-      return `${mods}${button}${s.count === 2 ? "double-click" : "click"}${at(s)}`;
+      return `${mods}${button}${s.count === 2 ? "double-click" : "click"}${target(s)}`;
     }
     case "drag":
       return `${mods}drag${at(s)} →${at(s, "to_x", "to_y")}`;
     case "wheel":
     case "swipe":
-      return `${mods}${action} ${s.dx ?? 0},${s.dy ?? 0}`;
+      return `${mods}${action} ${s.dx ?? 0},${s.dy ?? 0}${s.on === undefined ? "" : ` on${target(s)}`}`;
     case "sleep":
       return `sleep ${s.ms} ms`;
     default:
-      return `${action}${at(s)}`;
+      return `${action}${target(s)}`;
   }
 }
 
@@ -63,6 +66,10 @@ export function summary(tool: string, input: unknown): string {
       if (f.window !== undefined) parts.push(text(f.window));
       for (const s of Array.isArray(f.steps) ? f.steps : [])
         parts.push(step((s ?? {}) as Fields));
+      break;
+    case "controls":
+      if (f.window !== undefined) parts.push(text(f.window));
+      if (f.filter !== undefined) parts.push(quoted(f.filter));
       break;
     case "screenshot":
       parts.push(

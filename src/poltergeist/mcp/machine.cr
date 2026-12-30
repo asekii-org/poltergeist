@@ -7,6 +7,7 @@ module Poltergeist::MCP::Machine
     lines = {
       {"nested sessions (sway)", Nested.available?, "install sway"},
       {"private session bus (dbus-daemon)", !Process.find_executable("dbus-daemon").nil?, "install dbus-daemon"},
+      {"controls (at-spi2-core)", !AccessibilityBus.registry.nil?, "install at-spi2-core"},
       {"live input (/dev/uinput)", File::Info.writable?("/dev/uinput"), "add the user to the input group"},
       {"live windows (KDE Plasma)", kwin?, "live sessions need KDE Plasma 6 on Wayland"},
       {"live screenshots", registered?(executable), "run `#{executable} setup` once"},

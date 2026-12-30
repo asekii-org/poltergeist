@@ -1,3 +1,4 @@
+require "../accessibility_bus"
 require "../bus"
 require "../desktop"
 
@@ -8,6 +9,8 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   getter keymap : Harness::Keymap
 
   @bus : Bus
+  # Started with the first program; false when it cannot.
+  @accessibility : (AccessibilityBus | Failure)?
   # When something was last done to the session.
   @touched = Time.instant
 
@@ -37,7 +40,26 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   end
 
   def env : Hash(String, String?)
-    Nested.env(@nested).merge({"DBUS_SESSION_BUS_ADDRESS" => @bus.address} of String => String?)
+    env = Nested.env(@nested).merge({"DBUS_SESSION_BUS_ADDRESS" => @bus.address} of String => String?)
+    case found = @accessibility ||= accessibility_bus(env)
+    in AccessibilityBus then env.merge(found.env)
+    in Failure          then env
+    end
+  end
+
+  # Starts the accessibility bus; programs also run without one.
+  private def accessibility_bus(env : Hash(String, String?)) : AccessibilityBus | Failure
+    AccessibilityBus.new(env, ->(_view : View) { @nested.scale })
+  rescue ex : Failure | Harness::DBus::Error
+    ex.as?(Failure) || Failure.new(ex.message)
+  end
+
+  def accessibility : Accessibility
+    case found = @accessibility
+    in AccessibilityBus then found.reader
+    in Failure          then raise Failure.new(found.message)
+    in Nil              then raise Failure.new("no program was started here")
+    end
   end
 
   def area : Harness::Rect
@@ -161,11 +183,17 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   def close : Nil
     @nested.close
   ensure
-    @bus.close
+    close_buses
   end
 
   def abandon : Nil
     @nested.abandon
+  ensure
+    close_buses
+  end
+
+  private def close_buses : Nil
+    @accessibility.as?(AccessibilityBus).try(&.close)
   ensure
     @bus.close
   end

@@ -17,7 +17,7 @@ A nested session has its own D-Bus session bus, so single-instance programs open
 ## Work loop
 
 1. `session_open`, then `launch` the program. It returns the window, or the program's output when none opened.
-2. `screenshot`. Read small text or aim at small targets by zooming: `region` together with `shot`.
+2. `controls` for what a window offers by name, or `screenshot` to see it. Read small text or aim at small targets by zooming: `region` together with `shot`.
 3. `input` with all steps that need no look in between, and `show: "desktop"` to see the result in the same call.
 4. Check that the picture shows what you expected before going on.
 5. `session_close`.
@@ -28,6 +28,8 @@ Pass `shot: N` with every position read off screenshot N, also in `region`. With
 
 ## Input
 
+- Point at controls by name where `controls` lists them: `{"action": "click", "on": "Save"}`, or `button Save` when a name fits several. The step waits for the control, so opening a menu and choosing from it fits in one call.
+- Start Chromium and Electron programs with `--force-renderer-accessibility` to get their controls. Terminals report none; GTK 4 only lets `on` click buttons.
 - Prefer keyboard shortcuts over clicks: they do not depend on layout.
 - Menus and popups can reach outside their window: use `show: "desktop"`.
 - `type` fails before typing when the layout lacks a character. Use a `commit` step when a text field is focused (nested only), or `clipboard_write` and paste.

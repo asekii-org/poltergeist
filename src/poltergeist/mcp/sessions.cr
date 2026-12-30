@@ -53,6 +53,12 @@ class Poltergeist::MCP::Session
       "no window #{name.inspect}; there are:\n#{@desktop.windows.join('\n', &.describe).presence || "none"}")
   end
 
+  # Returns the window *name* names, or the focused one when nil.
+  def window_or_focused(name : String?) : View
+    return window(name) if name
+    @desktop.windows.find(&.focused) || raise Failure.new("no window has the focus; name one")
+  end
+
   # Yields the desktop to a look from outside the tool calls, which cannot
   # close the session meanwhile; returns nil once it is closed.
   def peek(& : Desktop -> T) : T? forall T
