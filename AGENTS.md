@@ -186,6 +186,14 @@ opened afterwards land in the session. For child processes pass
   already stands still is shown at once. Live desktops return nil there and
   compare pictures. A tool that changes something without `reads: true`
   restarts the count by itself; within one call use `Desktop#touch`.
+- `mcp/accessibility.cr` reads controls over AT-SPI. A nested desktop starts
+  its own bus and registry with its first program (`AccessibilityBus`): the
+  desktop's launcher needs systemd, and a `dbus-daemon` may not start the
+  registry under SELinux. Questions are sent in batches before the first
+  answer is awaited. Positions are relative to the window and checked
+  against Qt 6, Firefox and Chromium; GTK 4 leaves out paddings, in its hit
+  test too, and refuses `GrabFocus`, so `Control#exact` is false there and a
+  click uses its action. Chromium scales what is in a page by the screen.
 - Typed text has no pause between keys in nested sessions
   (`Desktop#typing_delay`), where each key waits for sway; live keeps 8 ms.
 - `Harness::KWin#eval` runs in one script that stays loaded and asks for

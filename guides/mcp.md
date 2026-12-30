@@ -33,6 +33,7 @@ poltergeist-mcp close SOCKET [SESSION]  # close one of them
 | `configure`                               | a nested session's layout or scale; runs a sway command                     |
 | `launch`, `program_log`, `program_stop`   | starts a program and waits for its window, shows its output, ends it        |
 | `windows`, `window`                       | lists windows; focuses, places, closes one or changes its state             |
+| `controls`                                | lists the buttons, fields, menus and texts a window reports                 |
 | `screenshot`                              | the desktop, a window or a region, once it holds still                      |
 | `input`                                   | steps: text, keys, clicks, drags, wheel, touchpad, touch, pen, input method |
 | `drop`                                    | drags files or text into a window (nested)                                  |
@@ -42,6 +43,32 @@ poltergeist-mcp close SOCKET [SESSION]  # close one of them
 Positions are logical desktop pixels, or pixels of the screenshot whose
 number is passed as `shot`. A nested session has its own D-Bus session
 bus, so single-instance programs open there instead of on the desktop.
+
+## Controls
+
+Programs report their controls over AT-SPI, the interface screen readers
+use. `controls` lists them with role, name, place and state, and the
+pointer steps of `input` take a name instead of a position:
+
+```json
+{"action": "click", "on": "Save"}
+{"action": "click", "on": "menu item Save"}
+```
+
+A step waits up to 2 seconds for the control to appear, so one call can
+open a menu and choose from it. A name that fits several controls fails
+with the list of them.
+
+| Program            | Support                                                                     |
+|--------------------|-----------------------------------------------------------------------------|
+| Qt 6, Firefox      | everything                                                                  |
+| Chromium, Electron | everything when started with `--force-renderer-accessibility`               |
+| GTK 4              | places are approximate; `on` clicks buttons through the program's own action |
+| terminals, games   | usually nothing                                                             |
+
+Needs `at-spi2-core` installed. A nested session has an accessibility bus
+of its own. A live session reads what the user's programs report already
+and turns nothing on.
 
 ## Live sessions
 
