@@ -39,11 +39,9 @@ describe Accessibility do
 
   it "matches names as people cite them" do
     control = Accessibility::Control.new(node("menu item", "Open  Recent…", rect(0, 0, 9, 9)), rect(0, 0, 9, 9), true)
-    {"open recent" => true, "menu item open recent" => true, "recent" => false}.each do |wanted, whole|
-      Accessibility.names?(control, wanted, true).should eq(whole)
-      Accessibility.names?(control, wanted, false).should be_true
+    {"open recent" => true, "menu item open recent" => true, "recent" => false, "open" => false, "menu item" => false}.each do |wanted, named|
+      Accessibility.names?(control, wanted).should eq(named)
     end
     Accessibility.normal(" Open  Recent... ").should eq("open recent")
-    Accessibility.names?(control, "save", false).should be_false
   end
 end

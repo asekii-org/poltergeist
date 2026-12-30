@@ -148,12 +148,34 @@ describe Poltergeist::MCP::Server do
         controls = client.call("controls").text.lines
         controls.should contain(%(label "Really?" at #{controls.find!(&.starts_with?("label"))[/at (.*)/, 1]}))
         client.call("controls", filter: "leave").text.should match(/\Abutton "Leave it" at \d+,\d+ \d+x\d+/)
-        client.call("input", steps: [{action: "click", on: "button"}]).text.should contain("fits several controls")
+        # a part of a name is suggested, never clicked
+        missed = client.call("input", steps: [{action: "click", on: "it"}])
+        missed.failed.should be_true
+        missed.text.should contain(%(names must match whole, there are:\nbutton "Leave it"))
         client.call("input", steps: [{action: "click", on: "Go", x: 1, y: 1}]).text.should contain("not both")
         answer = client.call("input", steps: [{action: "click", on: "button leave it"}])
         answer.text.should eq("did 1 step")
         client.call("wait", pid: pid, exited: true).text.should contain("exited with status 1")
       end
+    end
+  end
+
+  it "gives up on a program that hangs, and reads it once it is back" do
+    pending! "needs kdialog and at-spi2-core" unless Process.find_executable("kdialog") && Poltergeist::MCP::AccessibilityBus.registry
+    nested do |client|
+      pid = client.call("launch", command: ["kdialog", "--msgbox", "long " * 200]).text[/program (\d+)/, 1].to_i
+      label = client.call("controls").text.lines.find!(&.starts_with?("label"))
+      label.should contain("…")
+      label.size.should be < 260
+      Process.signal(Signal::STOP, pid)
+      begin
+        start = Time.instant
+        client.call("controls").text.should contain("did not tell its controls within 3 s")
+        start.elapsed.should be_close(3.seconds, 1.second)
+      ensure
+        Process.signal(Signal::CONT, pid)
+      end
+      client.call("controls").text.should contain(label)
     end
   end
 

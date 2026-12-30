@@ -14,6 +14,10 @@ class Poltergeist::Harness::DBus
   class Refused < Error
   end
 
+  # Raised when no reply came in time.
+  class NoReply < Error
+  end
+
   # A Unix file descriptor argument (`h`): sent out of band, kept open.
   record UnixFd, fd : Int32
 
@@ -228,6 +232,7 @@ class Poltergeist::Harness::DBus
   end
 
   # Blocks for the reply to *serial*; queues the other messages for `#next`.
+  # Raises `NoReply` after *timeout*.
   def wait(serial : UInt32, timeout : Time::Span? = nil) : Message
     deadline = timeout.try { |span| Time.instant + span }
     loop do
@@ -236,10 +241,21 @@ class Poltergeist::Harness::DBus
         raise Refused.new("D-Bus: #{m.member}: #{m.body.first? || "error"}") if m.kind.error?
         return m
       end
-      if deadline && Time.instant >= deadline
-        raise Error.new("D-Bus: no reply to call #{serial}")
-      end
+      deadline ? read_more(serial, deadline - Time.instant) : read_more
+    end
+  end
+
+  # Reads on for the reply to *serial*, at most for *left*.
+  private def read_more(serial : UInt32, left : Time::Span) : Nil
+    raise NoReply.new("D-Bus: no reply to call #{serial}") unless left.positive?
+    usual = @socket.read_timeout
+    @socket.read_timeout = left
+    begin
       read_more
+    rescue IO::TimeoutError
+      raise NoReply.new("D-Bus: no reply to call #{serial}")
+    ensure
+      @socket.read_timeout = usual
     end
   end
 

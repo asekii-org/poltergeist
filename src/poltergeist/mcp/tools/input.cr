@@ -50,7 +50,7 @@ module Poltergeist::MCP::Tools
       desktop.focus(view) unless view.focused
       # a click there would only give it the focus
       return if control.focused? && control.field?
-      desktop.accessibility.press(control)
+      desktop.accessibility.press(control, reply)
       desktop.touch
     end
 
@@ -63,13 +63,19 @@ module Poltergeist::MCP::Tools
       loop do
         # it may have moved, or given way to a dialog
         view = session.window_or_focused(window.try(&.id))
-        if found = desktop.accessibility.find(view, name)
+        if found = desktop.accessibility.find(view, name, reply)
           raise Failure.new("#{found.describe} cannot be used now") if found.interactive? && !found.enabled?
           return {view, found}
         end
-        raise Failure.new("#{view.title.inspect} has no control #{name.inspect}; call controls to list them") if Time.instant >= deadline
+        missing(view, name) if Time.instant >= deadline
         reply.wait(50.milliseconds)
       end
+    end
+
+    private def missing(view : View, name : String) : NoReturn
+      similar = desktop.accessibility.similar(view, name, reply)
+      hint = similar.empty? ? "call controls to list them" : "names must match whole, there are:\n#{Accessibility.describe(similar)}"
+      raise Failure.new("#{view.title.inspect} has no control #{name.inspect}; #{hint}")
     end
 
     def button(args : Args) : UInt16
@@ -195,7 +201,7 @@ module Poltergeist::MCP::Tools
          "action": {"type": "string", "enum": #{STEPS.keys.to_json}, "description": "type: text. key: keys. key_down, key_up: keys. on names a control instead of x y. move: x y. click: [x y] [button] [count] [mods]. button_down, button_up: [x y] [button]. drag: x y to_x to_y [button] [mods]. wheel: [x y] dy dx notches [mods]. swipe: [x y] dy dx pixels, two fingers on a touchpad. touch: points, a tap or a swipe, live only. pen: points [pressure], live only. preedit, commit: text from an input method, nested only. sleep: ms."},
          "text": {"type": "string", "description": "Typed with the keyboard layout; for characters it lacks use commit, or clipboard_write and paste."},
          "keys": {"type": "string", "description": "Space-separated combinations of shift, ctrl, alt, super, altgr and an xkb key name: `ctrl+shift+c`, `Return`, `Down Down Tab`, `alt+F4`."},
-         "on": {"type": "string", "description": "Control to point at, by the name controls lists, such as `Save` or `button Save`; waits up to 2 s for it to appear."},
+         "on": {"type": "string", "description": "Control to point at, by its whole name as controls lists it, such as `Save` or `button Save`; waits up to 2 s for it to appear."},
          "x": {"type": "number"}, "y": {"type": "number"}, "to_x": {"type": "number"}, "to_y": {"type": "number"},
          "button": {"type": "string", "enum": #{BUTTONS.to_json}, "default": "left"},
          "count": {"type": "integer", "default": 1, "description": "2 is a double click."},
