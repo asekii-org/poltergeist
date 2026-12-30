@@ -8,12 +8,16 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   getter keymap : Harness::Keymap
 
   @bus : Bus
+  # When something was last done to the session.
+  @touched = Time.instant
 
   def initialize(width : Int32, height : Int32, layout : String, variant : String, visible : Bool, cursor : Bool)
     @keymap = Nested.keymap(layout, variant)
     @layout = {layout, variant}
     @nested = Poltergeist::Nested.new(width, height, layout: layout, variant: variant, visible: visible, cursor: cursor)
     @bus = begin
+      # follow changes from here on, so that a later look need not wait
+      @nested.changed_at
       Bus.new(Nested.env(@nested))
     rescue ex
       @nested.close
@@ -46,7 +50,16 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     "layout #{layout}#{" #{variant}" unless variant.empty?}, WAYLAND_DISPLAY=#{@nested.display}"
   end
 
+  def changed_at : Time::Instant?
+    @nested.changed_at.try { |changed| Math.max(changed, @touched) }
+  end
+
+  def touch : Nil
+    @touched = Time.instant
+  end
+
   def nested(feature : String) : Poltergeist::Nested
+    touch
     @nested
   end
 
@@ -104,29 +117,40 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
     {shot(area), area}
   end
 
+  # Each key waits for sway to take it, which paces typing enough.
+  def typing_delay : Time::Span
+    Time::Span.zero
+  end
+
   def key(code : UInt16, down : Bool) : Nil
+    touch
     key = Key.new(code)
     down ? @nested.keyboard.press(key) : @nested.keyboard.release(key)
   end
 
   def move(x : Int32, y : Int32) : Nil
+    touch
     @nested.pointer.move_to(x, y)
   end
 
   def button(code : UInt16, down : Bool) : Nil
+    touch
     button = Button.new(code)
     down ? @nested.pointer.press(button) : @nested.pointer.release(button)
   end
 
   def scroll(dy : Int32, dx : Int32) : Nil
+    touch
     @nested.pointer.wheel(dy, dx)
   end
 
   def touch_scroll(dy : Float64, dx : Float64) : Nil
+    touch
     @nested.pointer.scroll(dy, dx)
   end
 
   def touch_lift : Nil
+    touch
     @nested.pointer.scroll_end
   end
 
@@ -147,6 +171,7 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   end
 
   private def command(view : View, command : String) : Nil
+    touch
     @nested.command("[con_id=#{view.id}] #{command}")
   end
 end

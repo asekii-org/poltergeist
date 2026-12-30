@@ -4,9 +4,11 @@ require "./dbus"
 require "./image"
 
 # :nodoc:
-# Drives KWin through its D-Bus scripting interface. Each request is a
-# temporary script that answers with JSON through `callDBus` to the name
-# this process owns.
+# Drives KWin through its D-Bus scripting interface.
+#
+# KWin scripts cannot be called, only call. One script therefore stays
+# loaded and asks for work: the reply to its call is JavaScript to run, and
+# its next call brings the result and asks again.
 class Poltergeist::Harness::KWin
   class Error < Exception
   end
@@ -19,6 +21,10 @@ class Poltergeist::Harness::KWin
   private SERVICE   = "org.kde.KWin"
   private INTERFACE = "org.poltergeist.Harness"
 
+  # How long a request for work may wait for its reply. KWin drops the
+  # reply after 25 s, D-Bus' usual timeout.
+  private PATIENCE = 20.seconds
+
   getter bus : DBus
 
   @token = 0
@@ -30,6 +36,11 @@ class Poltergeist::Harness::KWin
   @active = ""
   # The internal id of that window.
   @active_id = ""
+  # The plugin name of the script that asks for work, nil before it runs.
+  @worker : String? = nil
+  # Its request that has no reply yet, and when that came.
+  @request : {DBus::Message, Time::Instant}?
+  @on_signal : Proc(DBus::Message, Nil)?
 
   def initialize(@bus : DBus, @timeout : Time::Span = 5.seconds)
     @name = "org.poltergeist.p#{Process.pid}"
@@ -38,9 +49,14 @@ class Poltergeist::Harness::KWin
     Dir.mkdir_p(@dir)
   end
 
+  # Passes the signals that arrive on the bus to the block.
+  def on_signal(&block : DBus::Message ->) : Nil
+    @on_signal = block
+  end
+
   def cleanup : Nil
-    @watch.try { |plugin| unload(plugin) }
-    @watch = nil
+    {@watch, @worker}.each { |plugin| unload(plugin) if plugin }
+    @watch = @worker = @request = nil
     FileUtils.rm_rf(@dir)
   end
 
@@ -49,8 +65,7 @@ class Poltergeist::Harness::KWin
   def watch : Nil
     return if @watch
     plugin = "poltergeist-#{Process.pid}-watch"
-    path = File.join(@dir, "#{plugin}.js")
-    File.write(path, <<-JS)
+    load(plugin, <<-JS)
       (function () {
         function report() {
           var w = workspace.activeWindow;
@@ -60,13 +75,19 @@ class Poltergeist::Harness::KWin
         report();
       })();
       JS
+    @watch = plugin
+  end
+
+  # Runs *source* inside KWin under the name *plugin*.
+  private def load(plugin : String, source : String) : Nil
+    path = File.join(@dir, "#{plugin}.js")
+    File.write(path, source)
     begin
       @bus.call(SERVICE, "/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", [path, plugin] of DBus::Value)
       @bus.call(SERVICE, "/Scripting", "org.kde.kwin.Scripting", "start")
     ensure
       File.delete?(path)
     end
-    @watch = plugin
   end
 
   # Returns the resource class of the active window ("" for none), from
@@ -95,23 +116,33 @@ class Poltergeist::Harness::KWin
   # or null, `get(id)` the window with that internal id or throws, `info(w)`
   # describes a window.
   def eval(body : String) : JSON::Any
-    @token += 1
-    token = @token
-    plugin = "poltergeist-#{Process.pid}-#{token}"
-    path = File.join(@dir, "#{plugin}.js")
-    File.write(path, script(body, token))
-    begin
-      @bus.call(SERVICE, "/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", [path, plugin] of DBus::Value)
-      @bus.call(SERVICE, "/Scripting", "org.kde.kwin.Scripting", "start")
-      result = await(token)
-    ensure
-      unload(plugin)
-      File.delete?(path)
-    end
+    request = pending_request || start_worker
+    @request = nil
+    token = @token += 1
+    @bus.reply(request, "ss", [token.to_s, body] of DBus::Value)
+    result = await(token)
     if error = result["error"]?.try(&.as_s?)
       raise Error.new("KWin script: #{error}")
     end
     result["value"]
+  end
+
+  # Returns the worker's request for work while KWin still takes a reply.
+  private def pending_request : DBus::Message?
+    message, came = @request || return
+    message if came.elapsed < PATIENCE
+  end
+
+  # Loads the worker, in place of one that no longer listens, and returns
+  # its first request.
+  private def start_worker : DBus::Message
+    @worker.try { |plugin| unload(plugin) }
+    token = @token += 1
+    plugin = "poltergeist-#{Process.pid}-#{token}"
+    @worker = plugin
+    load(plugin, worker(token))
+    await(token)
+    pending_request || raise Error.new("KWin script did not ask for work")
   end
 
   private def await(token : Int32) : JSON::Any
@@ -127,19 +158,25 @@ class Poltergeist::Harness::KWin
     end
   end
 
-  # Answers *message*, records a `#watch` report and returns the result of
-  # the script numbered *token*.
+  # Takes *message*: records a `#watch` report, or keeps the worker's
+  # request and returns the result it brings when that is numbered *token*.
   private def dispatch(message : DBus::Message, token : Int32) : JSON::Any?
+    if message.kind.signal?
+      @on_signal.try(&.call(message))
+      return
+    end
     return unless message.kind.method_call?
-    @bus.reply(message)
-    return unless message.interface == INTERFACE
     args = message.body
-    case message.member
-    when "activated"
+    if message.interface == INTERFACE && message.member == "result"
+      # an answer nobody waits for any more comes from a worker given up on
+      return unless args.size == 2 && args[0] == token.to_s
+      @request = {message, Time.instant}
+      return JSON.parse(args[1].as(String))
+    end
+    @bus.reply(message)
+    if message.interface == INTERFACE && message.member == "activated"
       @active = args.first?.as?(String) || ""
       @active_id = args[1]?.as?(String) || ""
-    when "result"
-      return JSON.parse(args[1].as(String)) if args.size == 2 && args[0] == token.to_s
     end
     nil
   end
@@ -149,7 +186,8 @@ class Poltergeist::Harness::KWin
   rescue DBus::Error
   end
 
-  private def script(body : String, token : Int32) : String
+  # Returns the source of the worker, whose first request is numbered *token*.
+  private def worker(token : Int32) : String
     <<-JS
       (function () {
         function rect(r) { return {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)}; }
@@ -170,10 +208,16 @@ class Poltergeist::Harness::KWin
                   state: w.minimized ? "minimized" : w.fullScreen ? "fullscreen" :
                          w.maximizeMode == 3 ? "maximized" : "normal"};
         }
-        var out;
-        try { var v = (function () { #{body} })(); out = {value: v === undefined ? null : v}; }
-        catch (e) { out = {error: String(e)}; }
-        callDBus(#{@name.to_json}, "/", #{INTERFACE.to_json}, "result", #{token.to_s.to_json}, JSON.stringify(out));
+        function answer(token, out) {
+          callDBus(#{@name.to_json}, "/", #{INTERFACE.to_json}, "result", token, JSON.stringify(out), work);
+        }
+        function work(token, body) {
+          var out;
+          try { var v = eval("(function () {" + body + "\\n})()"); out = {value: v === undefined ? null : v}; }
+          catch (e) { out = {error: String(e)}; }
+          answer(token, out);
+        }
+        answer(#{token.to_s.to_json}, {value: null});
       })();
       JS
   end

@@ -64,6 +64,21 @@ abstract class Poltergeist::MCP::Desktop
     Harness::Rect.new(x, y, width, height)
   end
 
+  # Returns when the picture last changed or something was done that may
+  # change it; nil when only comparing pictures tells.
+  def changed_at : Time::Instant?
+    nil
+  end
+
+  # Notes that something was done that may change the picture soon.
+  def touch : Nil
+  end
+
+  # Returns the pause between the keys of typed text.
+  def typing_delay : Time::Span
+    8.milliseconds
+  end
+
   # Returns what the agent must know about the input it just sent.
   def warnings : Array(String)
     [] of String

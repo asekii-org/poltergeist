@@ -25,8 +25,7 @@ class View implements Component {
   // One id, so that a new picture replaces the last one in the terminal.
   private readonly imageId = allocateImageId();
   private image:
-    | { revision: string; rows: number; component: Image }
-    | undefined;
+    { revision: string; rows: number; component: Image } | undefined;
 
   constructor(
     private readonly tui: TUI,

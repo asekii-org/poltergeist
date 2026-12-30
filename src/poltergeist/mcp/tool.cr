@@ -28,6 +28,8 @@ module Poltergeist::MCP
     def call(sessions : Sessions, args : Args, reply : Reply) : Nil
       args.allow(@properties.as_h.keys)
       @handler.call(sessions, args, reply)
+    ensure
+      sessions.all.each(&.desktop.touch) unless @reads
     end
 
     def to_json(json : JSON::Builder) : Nil

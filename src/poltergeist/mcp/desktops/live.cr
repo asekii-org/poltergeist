@@ -1,4 +1,5 @@
 require "../desktop"
+require "../../harness/screen_lock"
 
 # :nodoc:
 # The user's KDE Plasma session: KWin lists and places windows and takes
@@ -14,6 +15,7 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   @bus : Harness::DBus
   @kwin : Harness::KWin
   @live : Poltergeist::Live
+  @lock : Harness::ScreenLock
   # The window keys may go to and its dialogs that had the focus.
   @target : View?
   @accepted = Set(String).new
@@ -28,9 +30,11 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
       @bus.close
       raise ex
     end
-    @keymap, @live = begin
+    @lock, @keymap, @live = begin
+      lock = Harness::ScreenLock.new(@bus)
+      @kwin.on_signal { |signal| lock.take(signal) }
       @kwin.watch
-      {Harness::Keymap.kde(Live.group(@bus)), Poltergeist::Live.new}
+      {lock, Harness::Keymap.kde(Live.group(@bus)), Poltergeist::Live.new}
     rescue ex
       @kwin.cleanup
       @bus.close
@@ -152,9 +156,12 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
   def key(code : UInt16, down : Bool) : Nil
     key = Key.new(code)
     return @live.keyboard.release(key) unless down
-    check_unlocked
     target = @target || raise Failure.new("no window was named for keys")
-    unless accepts?(target, @kwin.active_id)
+    # reading the active window also takes the signals of the lock, which
+    # `#focus` asked for before the first key
+    active = @kwin.active_id
+    refuse_locked if @lock.locked?
+    unless accepts?(target, active)
       raise Failure.new("stopped typing: #{holder} took the keyboard focus from #{target.title.inspect}")
     end
     @live.keyboard.press(key)
@@ -225,13 +232,11 @@ class Poltergeist::MCP::Desktops::Live < Poltergeist::MCP::Desktop
 
   # Raises while the screen is locked.
   private def check_unlocked : Nil
-    locked = begin
-      @bus.call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive").body.first?
-    rescue Harness::DBus::Error
-      # nothing here locks the screen
-      false
-    end
-    raise Failure.new("the screen is locked; only the user can unlock it") if locked == true
+    refuse_locked if @lock.refresh
+  end
+
+  private def refuse_locked : NoReturn
+    raise Failure.new("the screen is locked; only the user can unlock it")
   end
 
   # Waits until the cursor is where the pointer was sent.

@@ -257,6 +257,14 @@ module Poltergeist
       (@screencopy ||= Screencopy.new(@client)).take(timeout)
     end
 
+    # :nodoc:
+    # Returns when the output last changed, or this was first called; nil
+    # when sway does not tell.
+    def changed_at : Time::Instant?
+      raise Error.new("the session is closed") if @closed
+      (@changes ||= ChangeWatch.new(agent)).changed_at
+    end
+
     # Starts dragging *data*, keyed by MIME type, from (*x*, *y*) in logical
     # pixels, allowing *actions*; *text* and *paths* add `text/plain` and
     # `text/uri-list` entries.

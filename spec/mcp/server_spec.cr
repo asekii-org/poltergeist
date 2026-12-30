@@ -125,6 +125,40 @@ describe Poltergeist::MCP::Server do
     end
   end
 
+  it "types long text without losing or swapping keys" do
+    nested do |client|
+      path = File.tempname("poltergeist-typed")
+      terminal(client, "cat > #{path}")
+      line = "The quick BROWN fox; jumps_over 13 {lazy} dogs?! aabbccdd"
+      text = "#{line}\n" * 30
+      client.call("input", steps: [{action: "type", text: text}, {action: "key", keys: "ctrl+d"}]).failed.should be_false
+      client.call("wait", gone: "foot").failed.should be_false
+      File.read(path).should eq(text)
+    ensure
+      path.try { |file| File.delete?(file) }
+    end
+  end
+
+  it "shows what a program still draws after the input" do
+    nested(width: 400, height: 300) do |client|
+      terminal(client, "stty -echo; read line; for i in 1 2 3 4 5 6 7 8; do echo step $i; sleep 0.04; done; sleep 60")
+      shown = client.call("input", window: "foot", show: "window", steps: [{action: "key", keys: "Return"}])
+      shown.text.should_not contain("still changing")
+      sleep 500.milliseconds
+      shown.pictures.first.should eq(client.call("screenshot", window: "foot").pictures.first)
+    end
+  end
+
+  it "tells a still window beside a moving one from a moving one" do
+    nested(width: 800, height: 300) do |client|
+      terminal(client, "sleep 60")
+      still = client.call("windows").text[/^\S+(?=:)/]
+      terminal(client, "while :; do date +%N; sleep 0.02; done")
+      client.call("screenshot", window: still).text.should_not contain("still changing")
+      client.call("screenshot").text.should contain("still changing")
+    end
+  end
+
   it "maps positions of reduced and zoomed screenshots on a scaled output" do
     nested(width: 800, height: 600) do |client|
       client.call("configure", scale: 2).text.should contain("400x300 at scale 2.0")

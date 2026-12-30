@@ -21,6 +21,7 @@ class Poltergeist::MCP::Session
 
   def initialize(@id : String, @desktop : Desktop, @dir : String)
     @input = Harness::Input.new(@desktop)
+    @input.typing_delay = @desktop.typing_delay
     Dir.mkdir_p(@dir)
   end
 

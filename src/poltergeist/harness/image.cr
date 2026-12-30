@@ -74,30 +74,79 @@ class Poltergeist::Harness::Image
       raise Error.new("cannot shrink #{width}x#{height} to #{new_width}x#{new_height}")
     end
     dst = Image.new(new_width, new_height)
+    columns = Array.new(new_width) { |x| Image.covered(x, width, new_width) }
+    # the sums of each channel over the columns of one source row, and over
+    # the source rows of one output row
+    row = Slice(UInt32).new(new_width * 4)
+    sums = Slice(UInt32).new(new_width * 4)
+    summed = -1
     new_height.times do |y|
-      rows = (y.to_i64 * height // new_height).to_i32...(((y + 1).to_i64 * height + new_height - 1) // new_height).to_i32
-      new_width.times do |x|
-        columns = (x.to_i64 * width // new_width).to_i32...(((x + 1).to_i64 * width + new_width - 1) // new_width).to_i32
-        red = green = blue = alpha = 0_u32
-        rows.each do |sy|
-          columns.each do |sx|
-            i = (sy * width + sx) * 4
-            red += @pixels[i]
-            green += @pixels[i + 1]
-            blue += @pixels[i + 2]
-            alpha += @pixels[i + 3]
-          end
-        end
-        count = (rows.size * columns.size).to_u32
-        o = (y * new_width + x) * 4
-        dst.pixels[o] = (red // count).to_u8
-        dst.pixels[o + 1] = (green // count).to_u8
-        dst.pixels[o + 2] = (blue // count).to_u8
-        dst.pixels[o + 3] = (alpha // count).to_u8
+      top, rows = Image.covered(y, height, new_height)
+      sums.fill(0_u32)
+      rows.times do |i|
+        # neighboring output rows share a source row
+        sum_columns(top + i, columns, row) unless summed == top + i
+        summed = top + i
+        from, to = row.to_unsafe, sums.to_unsafe
+        sums.size.times { |j| to[j] &+= from[j] }
       end
+      average(sums, columns, rows, dst.pixels[y * new_width * 4, new_width * 4])
     end
     dst
   end
+
+  # Returns the first of the *size* source pixels that pixel *index* of
+  # *new_size* covers, and how many it covers.
+  protected def self.covered(index : Int32, size : Int32, new_size : Int32) : {Int32, Int32}
+    first = (index.to_i64 * size // new_size).to_i32
+    {first, (((index + 1).to_i64 * size + new_size - 1) // new_size).to_i32 - first}
+  end
+
+  # Sums each channel of source row *y* over every one of *columns*.
+  private def sum_columns(y : Int32, columns : Array({Int32, Int32}), sums : Slice(UInt32)) : Nil
+    source = @pixels[y * width * 4, width * 4].to_unsafe
+    target = sums.to_unsafe
+    columns.each do |(first, count)|
+      red = green = blue = alpha = 0_u32
+      pixel = source + first * 4
+      count.times do
+        red &+= pixel[0]
+        green &+= pixel[1]
+        blue &+= pixel[2]
+        alpha &+= pixel[3]
+        pixel += 4
+      end
+      target[0] = red
+      target[1] = green
+      target[2] = blue
+      target[3] = alpha
+      target += 4
+    end
+  end
+
+  # Writes *sums* divided by the pixels they cover to *target*.
+  private def average(sums : Slice(UInt32), columns : Array({Int32, Int32}), rows : Int32, target : Bytes) : Nil
+    source, pixel = sums.to_unsafe, target.to_unsafe
+    # the spans of a row differ by a pixel or two
+    factors = StaticArray(UInt64, 4).new(0_u64)
+    least = columns.min_of(&.[1])
+    factors.each_index { |i| factors[i] = ((1_u64 << 32) + (least + i) * rows - 1) // ((least + i) * rows) }
+    columns.each do |(_, count)|
+      covered = (count * rows).to_u32
+      factor = factors.to_unsafe[count - least]
+      if covered <= EXACT_RECIPROCAL
+        4.times { |i| pixel[i] = ((factor &* source[i]) >> 32).to_u8! }
+      else
+        4.times { |i| pixel[i] = (source[i] // covered).to_u8! }
+      end
+      source += 4
+      pixel += 4
+    end
+  end
+
+  # Up to this many pixels, multiplying their sum by a 32-bit reciprocal
+  # rounded up equals dividing it: 255 × n² stays below 2³².
+  private EXACT_RECIPROCAL = 4096_u32
 
   # Returns the image shrunk so that no edge is longer than *size*, itself
   # when it already fits.
@@ -278,29 +327,56 @@ class Poltergeist::Harness::Image
     end
   end
 
-  # Writes the image as an 8-bit RGBA PNG, creating the parent directory.
+  # Returns whether every pixel is opaque.
+  def opaque? : Bool
+    pixels = @pixels.to_unsafe
+    (width * height).times { |i| return false if pixels[i * 4 + 3] != 255_u8 }
+    true
+  end
+
+  # The zlib level for pictures that are sent once rather than kept.
+  FAST = Compress::Deflate::BEST_SPEED
+
+  # Writes the image as an 8-bit PNG, creating the parent directory.
   def write(path : String) : Nil
     Dir.mkdir_p(File.dirname(path))
     File.open(path, "w") { |file| write(file) }
   end
 
-  def write(io : IO) : Nil
+  # Writes the image as an 8-bit PNG, without an alpha channel when it is
+  # opaque, compressed at zlib *level*.
+  def write(io : IO, level : Int32 = Compress::Deflate::DEFAULT_COMPRESSION) : Nil
+    opaque = opaque?
     io.write(SIGNATURE)
     ihdr = IO::Memory.new
     ihdr.write_bytes(width.to_u32, IO::ByteFormat::BigEndian)
     ihdr.write_bytes(height.to_u32, IO::ByteFormat::BigEndian)
-    ihdr.write(Bytes[8, 6, 0, 0, 0])
+    ihdr.write(Bytes[8, opaque ? 2 : 6, 0, 0, 0])
     chunk(io, "IHDR", ihdr.to_slice)
     data = IO::Memory.new
-    Compress::Zlib::Writer.open(data) do |zlib|
-      row = width * 4
+    Compress::Zlib::Writer.open(data, level) do |zlib|
+      # the filter byte, always none, and the row
+      line = Bytes.new(1 + width * (opaque ? 3 : 4))
       height.times do |y|
-        zlib.write_byte(0_u8)
-        zlib.write(@pixels[y * row, row])
+        row = @pixels[y * width * 4, width * 4]
+        opaque ? pack(row, line + 1) : row.copy_to(line + 1)
+        zlib.write(line)
       end
     end
     chunk(io, "IDAT", data.to_slice)
     chunk(io, "IEND", Bytes.empty)
+  end
+
+  # Copies the colors of the RGBA *row* to *target* as RGB.
+  private def pack(row : Bytes, target : Bytes) : Nil
+    from, to = row.to_unsafe, target.to_unsafe
+    width.times do
+      to[0] = from[0]
+      to[1] = from[1]
+      to[2] = from[2]
+      from += 4
+      to += 3
+    end
   end
 
   private def chunk(io : IO, type : String, data : Bytes) : Nil
