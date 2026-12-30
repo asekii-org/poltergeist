@@ -140,4 +140,26 @@ describe "Poltergeist::Nested session" do
       pointer.scroll_end
     end
   end
+
+  it "tells when the output last changed" do
+    pending! "sway is not installed" unless Poltergeist::Nested.available?
+    Poltergeist::Nested.open(400, 300) do |session|
+      session.changed_at
+      sleep 100.milliseconds
+      before = session.changed_at.should_not be_nil
+      sleep 100.milliseconds
+      session.changed_at.should eq(before)
+      # a new scale draws everything again, in a buffer of another size
+      2.times do |i|
+        start = Time.instant
+        session.scale = 2.0 - i
+        sleep 100.milliseconds
+        session.changed_at.should_not(be_nil).should be > start
+      end
+      settled = session.changed_at
+      session.screenshot
+      sleep 50.milliseconds
+      session.changed_at.should eq(settled)
+    end
+  end
 end

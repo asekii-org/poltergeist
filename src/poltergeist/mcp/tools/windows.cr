@@ -6,17 +6,33 @@ module Poltergeist::MCP::Tools
   # The long edge a screenshot is reduced to unless asked otherwise.
   private MAX_SIZE = 1568
 
-  # Returns a picture from the block once two in a row, 100 ms apart, are
-  # the same, or the last one after *limit*, and whether it held still.
-  protected def self.settled(reply : Reply, limit : Time::Span, & : -> {Harness::Image, Harness::Rect}) : {Harness::Image, Harness::Rect, Bool}
+  # How long a picture has to stay the same to count as still.
+  private QUIET = 100.milliseconds
+
+  # Returns a picture from the block once it holds still, or the last one
+  # after *limit*, and whether it held still.
+  #
+  # It does when nothing on *desktop* changed since `QUIET` before, or when
+  # two pictures that far apart are the same: something else on the desktop
+  # may keep moving, and not every desktop tells its changes.
+  protected def self.settled(desktop : Desktop, reply : Reply, limit : Time::Span,
+                             & : -> {Harness::Image, Harness::Rect}) : {Harness::Image, Harness::Rect, Bool}
     deadline = Time.instant + limit
+    taken = Time.instant
     last = yield
+    return {last[0], last[1], true} if limit.zero?
     loop do
-      return {last[0], last[1], limit.zero?} if Time.instant >= deadline
-      reply.wait(100.milliseconds)
+      changed = desktop.changed_at
+      current = !changed.nil? && changed < taken
+      left = QUIET - (current && changed ? changed : taken).elapsed
+      return {last[0], last[1], true} if current && !left.positive?
+      return {last[0], last[1], false} if Time.instant >= deadline
+      reply.wait(left)
+      next if current
+      again = Time.instant
       now = yield
       return {now[0], now[1], true} if now == last
-      last = now
+      last, taken = now, again
     end
   end
 
@@ -26,7 +42,7 @@ module Poltergeist::MCP::Tools
                           max_size : Int32 = MAX_SIZE, path : String? = nil) : Nil
     desktop = session.desktop
     part = region ? desktop.clip(region) : desktop.area
-    image, area, still = settled(reply, settle) do
+    image, area, still = settled(desktop, reply, settle) do
       window ? desktop.shot(desktop.windows.find(&.id.== window.id) || raise Failure.new("the window is gone")) : {desktop.shot(part), part}
     end
     raise Failure.new("the window has no content to show") if image.width == 0 || image.height == 0
@@ -146,6 +162,8 @@ module Poltergeist::MCP::Tools
         raise Failure.new("timed out: #{missing.join("; ")}") if Time.instant >= deadline
         reply.wait(50.milliseconds)
       end
+      # what the program does next may not show yet
+      session.desktop.touch
       lines = session.desktop.windows.map { |each| "window #{each.describe}" }
       lines << "program #{program.describe}" if program
       reply.text(lines.join('\n').presence || "no windows")
