@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.10.0] - 2026-12-30
+
+### Added
+
+- open nested sessions without accessibility
+
 ## [0.9.1] - 2026-12-30
 
 ### Fixed

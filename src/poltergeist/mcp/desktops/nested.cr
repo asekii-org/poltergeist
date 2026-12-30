@@ -9,12 +9,14 @@ class Poltergeist::MCP::Desktops::Nested < Poltergeist::MCP::Desktop
   getter keymap : Harness::Keymap
 
   @bus : Bus
-  # Started with the first program; false when it cannot.
+  # Started with the first program; the reason when there is none.
   @accessibility : (AccessibilityBus | Failure)?
   # When something was last done to the session.
   @touched = Time.instant
 
-  def initialize(width : Int32, height : Int32, layout : String, variant : String, visible : Bool, cursor : Bool)
+  def initialize(width : Int32, height : Int32, layout : String, variant : String, visible : Bool, cursor : Bool,
+                 accessibility : Bool = true)
+    @accessibility = Failure.new("this session was opened with accessibility off; open one with accessibility: true") unless accessibility
     @keymap = Nested.keymap(layout, variant)
     @layout = {layout, variant}
     @nested = Poltergeist::Nested.new(width, height, layout: layout, variant: variant, visible: visible, cursor: cursor)

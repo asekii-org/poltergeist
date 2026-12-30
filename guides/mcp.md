@@ -19,11 +19,12 @@ poltergeist-mcp watch SOCKET [SESSION]  # stream what a server's sessions show
 poltergeist-mcp close SOCKET [SESSION]  # close one of them
 ```
 
-| Variable                                  | Effect                         |
-|-------------------------------------------|--------------------------------|
-| `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` | nested session size            |
-| `POLTERGEIST_LAYOUT`                      | nested session keyboard layout |
-| `POLTERGEIST_LIVE=off`                    | refuses live sessions          |
+| Variable                                  | Effect                                                                                                          |
+|-------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `POLTERGEIST_WIDTH`, `POLTERGEIST_HEIGHT` | nested session size                                                                                             |
+| `POLTERGEIST_LAYOUT`                      | nested session keyboard layout                                                                                  |
+| `POLTERGEIST_ACCESSIBILITY=off`           | programs in nested sessions do not report their controls, unless `session_open` asks with `accessibility: true` |
+| `POLTERGEIST_LIVE=off`                    | refuses live sessions                                                                                           |
 
 ## Tools
 
@@ -69,7 +70,8 @@ controls.
 | terminals, games   | usually nothing                                                              |
 
 Needs `at-spi2-core` installed. A nested session has an accessibility bus
-of its own. A live session reads what the user's programs report already
+of its own, which can change how a program behaves or slow it down; open
+the session with `accessibility: false` to test it without. A live session reads what the user's programs report already
 and turns nothing on.
 
 ## Live sessions

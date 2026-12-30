@@ -1,6 +1,6 @@
 {
   "name": "poltergeist",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "description": "Runs, sees and drives Linux GUI programs: a headless Wayland session of the agent's own, or the running KDE Plasma desktop",
   "license": "MIT",

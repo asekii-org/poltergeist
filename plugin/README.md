@@ -32,7 +32,7 @@ Ask the agent to start, look at or test a program.
 - **Your desktop**: the agent asks before every live session, and the status line says while one is open.
 - **Input sharing**: with [sshbridge](https://github.com/shpeckman/sshbridge), switch your keyboard and mouse to another machine and the agent has this desktop to itself. To stop it, switch back and press Escape. Switching back alone does not stop it.
 - **Closing**: the button in Claude's pane, `/poltergeist:close` in Pi.
-- **Options**: control of your own desktop (`ask`, `allow`, `off`), live view (`auto`, `manual`), size and keyboard layout of headless sessions. In Claude Code `/plugin`, then Configure; in Pi `/poltergeist:settings`.
+- **Options**: control of your own desktop (`ask`, `allow`, `off`), live view (`auto`, `manual`), size, keyboard layout and controls by name (`on`, `off`) of headless sessions. In Claude Code `/plugin`, then Configure; in Pi `/poltergeist:settings`.
 
 In Pi, `images.blockImages` must be false, or the model gets no screenshots.
 
