@@ -70,7 +70,12 @@ export default function poltergeist(pi: ExtensionAPI): void {
         POLTERGEIST_HEIGHT: height,
         POLTERGEIST_LAYOUT: layout,
         POLTERGEIST_ACCESSIBILITY: accessibility,
+        POLTERGEIST_VISIBLE: process.env.POLTERGEIST_VISIBLE ?? "",
       },
+      // For a host with no other tools, which need not look these up first.
+      ...(process.env.POLTERGEIST_EXPOSURE === "direct" && {
+        exposure: "direct" as const,
+      }),
       timeout: TOOL_TIMEOUT_S,
       // For Claude's interface; the socket above takes its place.
       toolExposure: { viewer: "hidden" },

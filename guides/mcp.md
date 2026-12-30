@@ -27,6 +27,7 @@ poltergeist-mcp replay MACRO            # repeat one without a model
 | `POLTERGEIST_LAYOUT`                      | nested session keyboard layout                                                                                  |
 | `POLTERGEIST_ACCESSIBILITY=off`           | programs in nested sessions do not report their controls, unless `session_open` asks with `accessibility: true` |
 | `POLTERGEIST_LIVE=off`                    | refuses live sessions                                                                                           |
+| `POLTERGEIST_VISIBLE=on`                  | nested sessions are shown as a window                                                                           |
 
 ## Tools
 

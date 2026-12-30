@@ -276,9 +276,9 @@ class Poltergeist::MCP::Accessibility
   end
 
   # Returns *text* without what differs between a label and how people cite
-  # it: case, spacing and the dots of "Open…".
+  # it: case, spacing, the dots of "Open…" and the quotes of a description.
   def self.normal(text : String) : String
-    text.downcase.split.join(' ').rchop("…").rchop("...").rstrip
+    text.sub(/\A([a-z ]*)"(.*)"\z/m, "\\1\\2").downcase.split.join(' ').rchop("…").rchop("...").rstrip
   end
 
   # Returns the desktop position to point at for *control* of *view*.

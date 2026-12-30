@@ -18,6 +18,11 @@ module Poltergeist::MCP::Settings
     ENV["POLTERGEIST_ACCESSIBILITY"]? != "off"
   end
 
+  # Returns whether nested sessions that do not say are shown as a window.
+  def self.visible? : Bool
+    ENV["POLTERGEIST_VISIBLE"]? == "on"
+  end
+
   # Returns whether live sessions may be opened.
   def self.live? : Bool
     ENV["POLTERGEIST_LIVE"]? != "off"

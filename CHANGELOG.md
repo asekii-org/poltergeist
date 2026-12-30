@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.0] - 2026-12-31
+
+### Added
+
+- record tasks as macros and replay them without a model
+- let a host show sessions and expose the tools directly
+
 ## [0.10.0] - 2026-12-30
 
 ### Added
