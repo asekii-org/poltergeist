@@ -142,6 +142,7 @@ test("registers the server both hosts share", () => {
     POLTERGEIST_WIDTH: "1280",
     POLTERGEIST_LAYOUT: "us",
     POLTERGEIST_ACCESSIBILITY: "on",
+    POLTERGEIST_VISIBLE: "",
   });
   expect(toolExposure.viewer).toBe("hidden");
   const claude = json("plugin/.claude-plugin/plugin.json").mcpServers
