@@ -12,6 +12,7 @@ export type Settings = {
   width: string;
   height: string;
   layout: string;
+  accessibility: string;
 };
 export type SettingName = keyof Settings;
 
@@ -70,6 +71,14 @@ export const SETTINGS: Record<SettingName, Setting> = {
     default: "us",
     check: (value) =>
       /^[a-z]+$/.test(value) ? undefined : "an xkb layout such as us, be or fr",
+  },
+  accessibility: {
+    title: "Controls by name",
+    description:
+      "on: programs in a headless session report their buttons and fields; off: only when the agent asks for it",
+    variable: "POLTERGEIST_ACCESSIBILITY",
+    default: "on",
+    choices: ["on", "off"],
   },
 };
 

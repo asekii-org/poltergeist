@@ -56,7 +56,7 @@ export default function poltergeist(pi: ExtensionAPI): void {
 
   // Registering again reconnects the server.
   const register = () => {
-    const { live, width, height, layout } = readSettings();
+    const { live, width, height, layout, accessibility } = readSettings();
     pi.registerMcpServer(SERVER, {
       command: serve,
       env: {
@@ -65,6 +65,7 @@ export default function poltergeist(pi: ExtensionAPI): void {
         POLTERGEIST_WIDTH: width,
         POLTERGEIST_HEIGHT: height,
         POLTERGEIST_LAYOUT: layout,
+        POLTERGEIST_ACCESSIBILITY: accessibility,
       },
       timeout: TOOL_TIMEOUT_S,
       // For Claude's interface; the socket above takes its place.
@@ -264,7 +265,7 @@ export default function poltergeist(pi: ExtensionAPI): void {
 
   pi.registerCommand("poltergeist:settings", {
     description:
-      "Change control of your own desktop, the live view, and the size and layout of headless sessions",
+      "Change control of your own desktop, the live view, and the size, layout and accessibility of headless sessions",
     handler: async (_args, ctx) => {
       const settings = readSettings();
       if (!ctx.hasUI) {

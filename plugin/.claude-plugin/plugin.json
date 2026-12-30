@@ -24,6 +24,7 @@
         "POLTERGEIST_WIDTH": "${user_config.width}",
         "POLTERGEIST_HEIGHT": "${user_config.height}",
         "POLTERGEIST_LAYOUT": "${user_config.layout}",
+        "POLTERGEIST_ACCESSIBILITY": "${user_config.accessibility}",
         "POLTERGEIST_LIVE": "${user_config.live}"
       }
     }
@@ -64,6 +65,13 @@
       "title": "Keyboard layout",
       "description": "xkb layout of a headless session, such as us, be or fr, unless Claude picks one.",
       "default": "us"
+    },
+    "accessibility": {
+      "type": "string",
+      "title": "Controls by name",
+      "description": "on: programs in a headless session report their buttons and fields, so Claude can click them by name. off: they do not, unless Claude asks for it.",
+      "options": ["on", "off"],
+      "default": "on"
     }
   }
 }
